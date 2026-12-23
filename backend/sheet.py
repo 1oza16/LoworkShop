@@ -1,62 +1,152 @@
-from datetime import datetime
-from pathlib import Path
-from bs4 import BeautifulSoup
-from html import escape
-from weasyprint import HTML
-from urllib.parse import unquote, quote
-from uuid import uuid4
+import hashlib
+import math
 import os
+import re
 import shutil
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from html import escape
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from bs4 import BeautifulSoup
+from weasyprint import HTML
+
 from core import filesystem
 from . import database
+from . import events
+from . import presence
 from .album import INDEX_IMAGES
-import re
+
+
+def _parse_sheet_uuid(value):
+    if not isinstance(value, str):
+        raise ValueError("El identificador de la hoja no es válido.")
+    try:
+        return str(UUID(value))
+    except ValueError as error:
+        raise ValueError("El identificador de la hoja no es válido.") from error
+
+
+def _sheet_html_path(sheet_uuid):
+    return filesystem.NOTES / f"{sheet_uuid}.html"
+
+
+def _sheet_pdf_path(sheet_uuid):
+    return filesystem.PDF / f"{sheet_uuid}.pdf"
+
+
+# Serializa guardados y cambios de cabecera para que la revisión comprobada sea la escrita.
+_sheet_write_lock = threading.Lock()
+
+# Un único hilo: los PDF se escriben en el mismo orden en que se guardó el HTML
+_pdf_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sheet-pdf")
+
+
+def _schedule_sheet_pdf(sheet_uuid, html_pdf):
+    _pdf_executor.submit(_render_sheet_pdf, sheet_uuid, html_pdf)
+
+
+def _render_sheet_pdf(sheet_uuid, html_pdf):
+    html_path = _sheet_html_path(sheet_uuid)
+    temporary_pdf = filesystem.PDF / f".{uuid4()}.pdf.tmp"
+    try:
+        filesystem.PDF.mkdir(parents=True, exist_ok=True)
+        HTML(string=html_pdf, base_url=html_path.parent).write_pdf(temporary_pdf)
+        # Comprueba la hoja bajo el lock: si se eliminó mientras se generaba, no se recrea el PDF
+        with _sheet_write_lock:
+            if html_path.is_file():
+                os.replace(temporary_pdf, _sheet_pdf_path(sheet_uuid))
+    except Exception as error:
+        print("ERROR GENERANDO PDF DE HOJA:", error)
+    finally:
+        temporary_pdf.unlink(missing_ok=True)
+
+
+def _read_sheet_revision(html_path):
+    """Devuelve (html, revision) leídos del mismo fichero, o (None, None) si no existe."""
+    if not html_path.is_file():
+        return None, None
+    content = html_path.read_bytes()
+    return content.decode("utf-8"), hashlib.sha256(content).hexdigest()
+
+
+def _notify_sheet_content(sheet_uuid, revision, origin=None):
+    events.EVENT_MANAGER.notify(
+        "sheet",
+        "sheet-content",
+        {"uuid": sheet_uuid, "revision": revision, "origin": origin}
+    )
+
 
 def api_list_sheets(handler):
 
     try:
 
-        hojas = []
+        sheets = []
 
-        if filesystem.NOTES.exists():
+        connection = database.connect()
+        records = connection.execute(
+            """
+            SELECT
+                sheets.uuid,
+                sheets.plate,
+                sheets.date,
+                clients.name AS client_name,
+                models.name AS model_name,
+                brands.name AS brand_name
+            FROM sheets
+            LEFT JOIN clients ON clients.uuid = sheets.client_uuid
+            LEFT JOIN models ON models.uuid = sheets.model_uuid
+            LEFT JOIN brands ON brands.uuid = models.brand_uuid
+            """
+        ).fetchall()
+        connection.close()
 
-            for ruta in filesystem.NOTES.iterdir():
+        for record in records:
+            html_path = _sheet_html_path(record["uuid"])
+            if not html_path.is_file():
+                continue
 
-                if not ruta.is_file() or ruta.suffix.lower() != ".html":
-                    continue
+            date = datetime.fromtimestamp(
+                html_path.stat().st_mtime
+            )
 
-                fecha = datetime.fromtimestamp(
-                    ruta.stat().st_mtime
-                )
+            sheets.append({
+                "uuid": record["uuid"],
+                "client_name": record["client_name"],
+                "plate": record["plate"],
+                "brand_name": record["brand_name"],
+                "model_name": record["model_name"],
+                "date": record["date"],
+                "fecha": date.isoformat(),
+                "imageId": get_sheet_image_id(html_path),
+                "presence": presence.list_users(record["uuid"])
+            })
 
-                hojas.append({
-                    "nombre": ruta.name,
-                    "fecha": fecha.isoformat(),
-                    "imageId": get_sheet_image_id(ruta)
-                })
-
-        hojas.sort(
-            key=lambda hoja: hoja["fecha"],
+        sheets.sort(
+            key=lambda sheet: sheet["fecha"],
             reverse=True
         )
 
-        ahora = datetime.now()
+        now = datetime.now()
 
-        modificadas_este_mes = [
-            hoja for hoja in hojas
+        modified_this_month = [
+            sheet for sheet in sheets
             if (
-                datetime.fromisoformat(hoja["fecha"]).month == ahora.month
+                datetime.fromisoformat(sheet["fecha"]).month == now.month
                 and
-                datetime.fromisoformat(hoja["fecha"]).year == ahora.year
+                datetime.fromisoformat(sheet["fecha"]).year == now.year
             )
         ]
 
-        estadisticas = {
-            "total": len(hojas),
-            "modificadasEsteMes": len(modificadas_este_mes),
+        statistics = {
+            "total": len(sheets),
+            "modificadasEsteMes": len(modified_this_month),
             "ultimaModificacion": (
-                hojas[0]["fecha"]
-                if hojas
+                sheets[0]["fecha"]
+                if sheets
                 else None
             )
         }
@@ -64,8 +154,8 @@ def api_list_sheets(handler):
         return handler.send_json(
             200,
             {
-                "hojas": hojas,
-                "estadisticas": estadisticas
+                "hojas": sheets,
+                "estadisticas": statistics
             }
         )
 
@@ -80,21 +170,100 @@ def api_list_sheets(handler):
             }
         )
 
+
+def _read_sheet_presence_request(handler):
+    try:
+        data = handler.read_json()
+        if not isinstance(data, dict):
+            raise ValueError("La presencia de la hoja no es válida.")
+        return (
+            _parse_sheet_uuid(data.get("uuid")),
+            presence.parse_tab_id(data.get("tabId")),
+            presence.parse_field(data.get("field")),
+            presence.parse_typing(data.get("typing"))
+        )
+    except ValueError as error:
+        handler.send_json(400, {"ok": False, "error": str(error)})
+        return None
+
+
+def api_join_sheet_presence(handler):
+    request = _read_sheet_presence_request(handler)
+    if request is None:
+        return None
+
+    sheet_uuid, tab_id, field, typing = request
+    if not _sheet_html_path(sheet_uuid).is_file():
+        return handler.send_json(404, {"ok": False, "error": "No se encontró la hoja."})
+
+    presence.join(sheet_uuid, tab_id, handler.authenticated_user, field, typing)
+    return handler.send_json(200, {"ok": True})
+
+
+def api_leave_sheet_presence(handler):
+    request = _read_sheet_presence_request(handler)
+    if request is None:
+        return None
+
+    sheet_uuid, tab_id, _, _ = request
+    presence.leave(sheet_uuid, tab_id)
+    return handler.send_json(200, {"ok": True})
+
+
+def _read_existing_sheet_uuid(handler, prefix):
+    try:
+        sheet_uuid = _parse_sheet_uuid(handler.path.removeprefix(prefix))
+    except ValueError:
+        handler.send_json(400, {"ok": False, "error": "Identificador de hoja no válido."})
+        return None
+
+    if not _sheet_html_path(sheet_uuid).is_file():
+        handler.send_json(404, {"ok": False, "error": "No se encontró la hoja."})
+        return None
+    return sheet_uuid
+
+
+def api_get_sheet_state(handler):
+    sheet_uuid = _read_existing_sheet_uuid(handler, "/api/get-sheet-state/")
+    if sheet_uuid is None:
+        return None
+
+    _, revision = _read_sheet_revision(_sheet_html_path(sheet_uuid))
+    html_path = _sheet_html_path(sheet_uuid)
+    return handler.send_json(200, {
+        "ok": True,
+        "revision": revision,
+        "modifiedAt": int(html_path.stat().st_mtime * 1000) if html_path.is_file() else None,
+        "presence": presence.list_users(sheet_uuid)
+    })
+
+
+def api_get_sheet_content(handler):
+    sheet_uuid = _read_existing_sheet_uuid(handler, "/api/get-sheet-content/")
+    if sheet_uuid is None:
+        return None
+
+    html, revision = _read_sheet_revision(_sheet_html_path(sheet_uuid))
+    return handler.send_json(200, {
+        "ok": True,
+        "revision": revision,
+        "html": html
+    })
+
+
 def api_get_sheet(handler):
 
-    nombre = handler.path.removeprefix("/api/get-sheet/")
-    nombre = unquote(nombre)
-
-    # Evitar traversal y nombres inválidos
-    if not nombre or Path(nombre).name != nombre:
+    try:
+        sheet_uuid = _parse_sheet_uuid(
+            handler.path.removeprefix("/api/get-sheet/")
+        )
+    except ValueError:
         return handler.send_error(
             400,
-            "Nombre de hoja no válido"
+            "Identificador de hoja no válido"
         )
 
-    ruta_hoja = filesystem.NOTES / nombre
-
-    if not ruta_hoja.is_file():
+    if not _sheet_html_path(sheet_uuid).is_file():
         return handler.send_error(
             404,
             "Hoja no encontrada"
@@ -102,7 +271,7 @@ def api_get_sheet(handler):
 
     try:
         host = handler.headers.get("Host")
-        url = f"http://{host}/notas/{quote(nombre)}"
+        url = f"http://{host}/notas/{sheet_uuid}.html"
 
         return handler.send_json(
             200,
@@ -143,23 +312,23 @@ def api_create_sheet(handler):
 
         client_uuid = data.get("clientUuid")
         model_uuid = data.get("modelUuid")
-        matricula = data.get("plate")
-        fecha = data.get("date")
-        kilometraje = data.get("mileage")
-        unidad_kilometraje = data.get("mileageUnit")
+        license_plate = data.get("plate")
+        date = data.get("date")
+        mileage = data.get("mileage")
+        mileage_unit = data.get("mileageUnit")
 
         if not all(
             isinstance(value, str)
-            for value in (client_uuid, model_uuid, matricula, fecha)
+            for value in (client_uuid, model_uuid, license_plate, date)
         ):
             return handler.send_json(
                 400,
                 {"error": "Faltan datos para crear la hoja."}
             )
 
-        matricula = matricula.strip()
-        fecha = fecha.strip()
-        if not client_uuid or not model_uuid or not matricula or not fecha:
+        license_plate = license_plate.strip()
+        date = date.strip()
+        if not client_uuid or not model_uuid or not license_plate or not date:
             return handler.send_json(
                 400,
                 {
@@ -167,26 +336,26 @@ def api_create_sheet(handler):
                 }
             )
 
-        if kilometraje in (None, ""):
-            kilometraje = None
+        if mileage in (None, ""):
+            mileage = None
         elif (
-            not isinstance(kilometraje, int)
-            or isinstance(kilometraje, bool)
-            or kilometraje < 0
+            not isinstance(mileage, int)
+            or isinstance(mileage, bool)
+            or mileage < 0
         ):
             return handler.send_json(
                 400,
                 {"error": "El kilometraje no es válido."}
             )
 
-        if unidad_kilometraje not in ("km", "millas"):
+        if mileage_unit not in ("km", "millas"):
             return handler.send_json(
                 400,
                 {"error": "La unidad de kilometraje no es válida."}
             )
 
         try:
-            fecha = datetime.strptime(fecha, "%Y-%m-%d")
+            date = datetime.strptime(date, "%Y-%m-%d")
         except ValueError:
             return handler.send_json(
                 400,
@@ -194,52 +363,46 @@ def api_create_sheet(handler):
             )
 
         connection = database.connect()
-        cliente = connection.execute(
-            "SELECT nombre FROM clientes WHERE uuid = ?",
+        client = connection.execute(
+            "SELECT name FROM clients WHERE uuid = ?",
             (client_uuid,)
         ).fetchone()
-        modelo = connection.execute(
-            "SELECT nombre, marca_uuid FROM modelos WHERE uuid = ?",
+        model = connection.execute(
+            "SELECT name, brand_uuid FROM models WHERE uuid = ?",
             (model_uuid,)
         ).fetchone()
-        if not cliente or not modelo:
+        if not client or not model:
             return handler.send_json(
                 400,
                 {"error": "El cliente o modelo seleccionado no existe."}
             )
 
-        cliente = cliente["nombre"]
-        brand_uuid = modelo["marca_uuid"]
-        modelo = modelo["nombre"]
-        marca = connection.execute(
-            "SELECT nombre FROM marcas WHERE uuid = ?",
+        client = client["name"]
+        brand_uuid = model["brand_uuid"]
+        model = model["name"]
+        brand = connection.execute(
+            "SELECT name FROM brands WHERE uuid = ?",
             (brand_uuid,)
-        ).fetchone()["nombre"]
-        nombre = generate_sheet_name(cliente, matricula, modelo, fecha)
-        ficha_uuid = str(uuid4())
-        ruta_html = filesystem.NOTES / f"{nombre}.html"
-        ruta_pdf = filesystem.PDF / f"{nombre}.pdf"
+        ).fetchone()["name"]
+        sheet_uuid = str(uuid4())
+        html_path = _sheet_html_path(sheet_uuid)
+        pdf_path = _sheet_pdf_path(sheet_uuid)
 
         connection.execute(
-            "DELETE FROM fichas WHERE nombre_ficha = ?",
-            (ruta_html.name,)
-        )
-        connection.execute(
             """
-            INSERT INTO fichas (
-                uuid, cliente_uuid, modelo_uuid, matricula,
-                kilometraje, fecha, nombre_ficha
+            INSERT INTO sheets (
+                uuid, client_uuid, model_uuid, plate,
+                mileage, date, total
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, 0)
             """,
             (
-                ficha_uuid,
+                sheet_uuid,
                 client_uuid,
                 model_uuid,
-                matricula,
-                kilometraje,
-                fecha.strftime("%Y-%m-%d"),
-                ruta_html.name
+                license_plate,
+                mileage,
+                date.strftime("%Y-%m-%d")
             )
         )
 
@@ -249,54 +412,56 @@ def api_create_sheet(handler):
         ) as file:
             html = file.read()
 
-        cliente_html = escape(cliente)
-        matricula_html = escape(matricula)
-        modelo_html = escape(modelo)
-        fecha_html = escape(fecha.strftime("%Y-%m-%d"))
-        kilometraje_html = escape(
-            "" if kilometraje is None else str(kilometraje)
+        client_html = escape(client)
+        license_plate_html = escape(license_plate)
+        model_html = escape(model)
+        date_html = escape(date.strftime("%Y-%m-%d"))
+        mileage_html = escape(
+            "" if mileage is None else str(mileage)
         )
 
-        html = html.replace("{FICHA_UUID}", ficha_uuid)
+        html = html.replace("{FICHA_UUID}", sheet_uuid)
         html = html.replace("{CLIENT_UUID}", client_uuid)
         html = html.replace("{BRAND_UUID}", brand_uuid)
         html = html.replace("{MODEL_UUID}", model_uuid)
-        html = html.replace("{CLIENTE}", cliente_html)
-        html = html.replace("{MARCA}", escape(marca))
-        html = html.replace("{MATRICULA}", matricula_html)
-        html = html.replace("{MODELO}", modelo_html)
-        html = html.replace("{FECHA}", fecha_html)
-        html = html.replace("{KILOMETRAJE}", kilometraje_html)
+        html = html.replace("{CLIENTE}", client_html)
+        html = html.replace("{MARCA}", escape(brand))
+        html = html.replace("{MATRICULA}", license_plate_html)
+        html = html.replace("{MODELO}", model_html)
+        html = html.replace("{FECHA}", date_html)
+        html = html.replace("{KILOMETRAJE}", mileage_html)
+        html = html.replace("{TOTAL}", "0.00")
         html = html.replace(
             "{KM_SELECTED}",
-            "selected" if unidad_kilometraje == "km" else ""
+            "selected" if mileage_unit == "km" else ""
         )
         html = html.replace(
             "{MILLAS_SELECTED}",
-            "selected" if unidad_kilometraje == "millas" else ""
+            "selected" if mileage_unit == "millas" else ""
         )
 
         filesystem.NOTES.mkdir(parents=True, exist_ok=True)
         filesystem.PDF.mkdir(parents=True, exist_ok=True)
-        temporary_html = filesystem.NOTES / f".{ficha_uuid}.html.tmp"
-        temporary_pdf = filesystem.PDF / f".{ficha_uuid}.pdf.tmp"
-        backup_html = filesystem.NOTES / f".{ficha_uuid}.html.backup"
-        backup_pdf = filesystem.PDF / f".{ficha_uuid}.pdf.backup"
+        temporary_html = filesystem.NOTES / f".{sheet_uuid}.html.tmp"
+        temporary_pdf = filesystem.PDF / f".{sheet_uuid}.pdf.tmp"
+        backup_html = filesystem.NOTES / f".{sheet_uuid}.html.backup"
+        backup_pdf = filesystem.PDF / f".{sheet_uuid}.pdf.backup"
 
         temporary_html.write_text(html, encoding="utf-8")
+        html_pdf = _prepare_sheet_pdf(html)
         HTML(
-            string=html,
+            string=html_pdf,
             base_url=filesystem.NOTES
         ).write_pdf(temporary_pdf)
 
-        if ruta_html.exists():
-            shutil.copy2(ruta_html, backup_html)
-        if ruta_pdf.exists():
-            shutil.copy2(ruta_pdf, backup_pdf)
+        if html_path.exists():
+            shutil.copy2(html_path, backup_html)
+        if pdf_path.exists():
+            shutil.copy2(pdf_path, backup_pdf)
 
-        os.replace(temporary_html, ruta_html)
+        os.replace(temporary_html, html_path)
         replaced_html = True
-        os.replace(temporary_pdf, ruta_pdf)
+        os.replace(temporary_pdf, pdf_path)
         replaced_pdf = True
         connection.commit()
         committed = True
@@ -305,14 +470,14 @@ def api_create_sheet(handler):
             if backup.exists():
                 try:
                     backup.unlink()
-                except OSError as error_limpieza:
-                    print("ERROR ELIMINANDO COPIA TEMPORAL:", error_limpieza)
+                except OSError as cleanup_error:
+                    print("ERROR ELIMINANDO COPIA TEMPORAL:", cleanup_error)
 
         return handler.send_json(
             200,
             {
                 "ok": True,
-                "nombre": ruta_html.name
+                "uuid": sheet_uuid
             }
         )
 
@@ -326,20 +491,20 @@ def api_create_sheet(handler):
             if not committed:
                 if replaced_html:
                     if backup_html and backup_html.exists():
-                        os.replace(backup_html, ruta_html)
-                    elif ruta_html.exists():
-                        ruta_html.unlink()
+                        os.replace(backup_html, html_path)
+                    elif html_path.exists():
+                        html_path.unlink()
                 elif backup_html and backup_html.exists():
                     backup_html.unlink()
                 if replaced_pdf:
                     if backup_pdf and backup_pdf.exists():
-                        os.replace(backup_pdf, ruta_pdf)
-                    elif ruta_pdf.exists():
-                        ruta_pdf.unlink()
+                        os.replace(backup_pdf, pdf_path)
+                    elif pdf_path.exists():
+                        pdf_path.unlink()
                 elif backup_pdf and backup_pdf.exists():
                     backup_pdf.unlink()
-        except Exception as error_limpieza:
-            print("ERROR LIMPIANDO CREACIÓN PARCIAL:", error_limpieza)
+        except Exception as cleanup_error:
+            print("ERROR LIMPIANDO CREACIÓN PARCIAL:", cleanup_error)
 
         return handler.send_json(
             500,
@@ -354,31 +519,36 @@ def api_create_sheet(handler):
             if temporary and temporary.exists():
                 try:
                     temporary.unlink()
-                except OSError as error_limpieza:
-                    print("ERROR ELIMINANDO ARCHIVO TEMPORAL:", error_limpieza)
+                except OSError as cleanup_error:
+                    print("ERROR ELIMINANDO ARCHIVO TEMPORAL:", cleanup_error)
     
 # Actualiza la ficha y reemplaza sus archivos como una sola operación.
+def _parse_total(value):
+    """Devuelve el total con 2 decimales; None si no se envió y 0 si está vacío."""
+    if value is None:
+        return None
+    if value == "":
+        return 0.0
+    if isinstance(value, bool):
+        raise ValueError("El total no es válido.")
+    if isinstance(value, str) and not re.fullmatch(r"\s*\d+(\.\d+)?\s*", value):
+        raise ValueError("El total no es válido.")
+    try:
+        total = round(float(value), 2)
+    except (TypeError, ValueError) as error:
+        raise ValueError("El total no es válido.") from error
+    if not math.isfinite(total) or total < 0:
+        raise ValueError("El total no es válido.")
+    return total
+
+
 def sync_sheet_record_and_files(
-    ficha_uuid,
-    current_name,
+    sheet_uuid,
     header_data,
     html=None,
-    pdf_html=None,
-    overwrite=False
+    pdf_html=None
 ):
-    if (
-        not isinstance(current_name, str)
-        or not current_name
-        or Path(current_name).name != current_name
-    ):
-        raise ValueError("El nombre de la hoja no es válido.")
-
-    current_filename = (
-        current_name
-        if current_name.lower().endswith(".html")
-        else f"{current_name}.html"
-    )
-    current_html = filesystem.NOTES / current_filename
+    current_html = _sheet_html_path(sheet_uuid)
     if not current_html.is_file():
         raise FileNotFoundError(f"No existe la hoja: {current_html}")
 
@@ -387,39 +557,39 @@ def sync_sheet_record_and_files(
 
     client_uuid = header_data.get("clienteUuid")
     model_uuid = header_data.get("modeloUuid")
-    matricula = header_data.get("matricula")
-    fecha = header_data.get("fecha")
-    kilometraje = header_data.get("kilometraje")
+    license_plate = header_data.get("matricula")
+    date = header_data.get("fecha")
+    mileage = header_data.get("kilometraje")
+    total = _parse_total(header_data.get("total"))
     if not all(
         isinstance(value, str)
-        for value in (ficha_uuid, client_uuid, model_uuid, matricula, fecha)
+        for value in (client_uuid, model_uuid, license_plate, date)
     ):
         raise ValueError("Los datos de cabecera no son válidos.")
 
-    matricula = matricula.strip()
-    if not matricula:
+    license_plate = license_plate.strip()
+    if not license_plate:
         raise ValueError("La matrícula no puede estar vacía.")
     try:
-        fecha = datetime.strptime(fecha, "%Y-%m-%d")
+        date = datetime.strptime(date, "%Y-%m-%d")
     except ValueError as error:
         raise ValueError("La fecha de cabecera no es válida.") from error
 
-    if kilometraje in (None, ""):
-        kilometraje = None
+    if mileage in (None, ""):
+        mileage = None
     else:
-        if isinstance(kilometraje, bool):
+        if isinstance(mileage, bool):
             raise ValueError("El kilometraje no es válido.")
         try:
-            kilometraje = int(kilometraje)
+            mileage = int(mileage)
         except (TypeError, ValueError) as error:
             raise ValueError("El kilometraje no es válido.") from error
-        if kilometraje < 0:
+        if mileage < 0:
             raise ValueError("El kilometraje no es válido.")
 
     connection = database.connect()
     token = str(uuid4())
     temporary_html = filesystem.NOTES / f".{token}.html.tmp"
-    temporary_pdf = filesystem.PDF / f".{token}.pdf.tmp"
     backups = {}
     managed_paths = []
     existed_before = {}
@@ -427,59 +597,29 @@ def sync_sheet_record_and_files(
     rollback_complete = True
 
     try:
-        ficha = connection.execute(
-            """
-            SELECT uuid
-            FROM fichas
-            WHERE uuid = ? AND nombre_ficha = ?
-            """,
-            (ficha_uuid, current_filename)
+        sheet_record = connection.execute(
+            "SELECT uuid FROM sheets WHERE uuid = ?",
+            (sheet_uuid,)
         ).fetchone()
-        cliente = connection.execute(
-            "SELECT uuid, nombre FROM clientes WHERE uuid = ?",
+        client = connection.execute(
+            "SELECT uuid, name FROM clients WHERE uuid = ?",
             (client_uuid,)
         ).fetchone()
-        modelo = connection.execute(
-            "SELECT uuid, nombre, marca_uuid FROM modelos WHERE uuid = ?",
+        model = connection.execute(
+            "SELECT uuid, name, brand_uuid FROM models WHERE uuid = ?",
             (model_uuid,)
         ).fetchone()
-        if not ficha or not cliente or not modelo:
+        if not sheet_record or not client or not model:
             raise ValueError(
-                "La ficha no corresponde a la hoja indicada o el cliente/modelo no existe."
+                "La ficha no existe o el cliente/modelo no existe."
             )
 
-        marca = connection.execute(
-            "SELECT uuid, nombre FROM marcas WHERE uuid = ?",
-            (modelo["marca_uuid"],)
+        brand = connection.execute(
+            "SELECT uuid, name FROM brands WHERE uuid = ?",
+            (model["brand_uuid"],)
         ).fetchone()
-        if not marca:
+        if not brand:
             raise ValueError("La marca seleccionada no existe.")
-
-        filename = (
-            f"{generate_sheet_name(cliente['nombre'], matricula, modelo['nombre'], fecha)}"
-            ".html"
-        )
-        new_html = filesystem.NOTES / filename
-        new_pdf = filesystem.PDF / f"{Path(filename).stem}.pdf"
-        conflicting_records = connection.execute(
-            """
-            SELECT uuid
-            FROM fichas
-            WHERE nombre_ficha = ? AND uuid != ?
-            """,
-            (filename, ficha_uuid)
-        ).fetchall()
-        renamed = new_html != current_html
-        if renamed and (
-            new_html.exists() or new_pdf.exists() or conflicting_records
-        ) and not overwrite:
-            return {
-                "ok": False,
-                "conflict": True,
-                "renamed": True,
-                "newName": filename,
-                "newUrl": f"/notas/{quote(filename)}"
-            }
 
         if html is None:
             html = current_html.read_text(encoding="utf-8")
@@ -488,27 +628,29 @@ def sync_sheet_record_and_files(
         if pdf_html is not None and not isinstance(pdf_html, str):
             raise ValueError("El contenido PDF de la hoja no es válido.")
 
+        if total is None:
+            saved_sheet = connection.execute(
+                "SELECT total FROM sheets WHERE uuid = ?",
+                (sheet_uuid,)
+            ).fetchone()
+            total = saved_sheet["total"]
+
         soup = _update_sheet_header(
             html,
-            cliente,
-            marca,
-            modelo,
-            matricula,
-            fecha,
-            kilometraje,
+            client,
+            brand,
+            model,
+            license_plate,
+            date,
+            mileage,
+            total,
             connection
         )
         html = str(soup)
         html_pdf = _prepare_sheet_pdf(html, pdf_html)
 
         filesystem.NOTES.mkdir(parents=True, exist_ok=True)
-        filesystem.PDF.mkdir(parents=True, exist_ok=True)
-        managed_paths = list(dict.fromkeys((
-            current_html,
-            filesystem.PDF / f"{Path(current_filename).stem}.pdf",
-            new_html,
-            new_pdf
-        )))
+        managed_paths = [current_html]
         existed_before = {path: path.exists() for path in managed_paths}
         for path in managed_paths:
             if path.exists():
@@ -517,63 +659,43 @@ def sync_sheet_record_and_files(
                 backups[path] = backup
 
         temporary_html.write_text(html, encoding="utf-8")
-        HTML(
-            string=html_pdf,
-            base_url=filesystem.NOTES
-        ).write_pdf(temporary_pdf)
 
-        connection.execute(
-            "DELETE FROM fichas WHERE nombre_ficha = ? AND uuid != ?",
-            (filename, ficha_uuid)
-        )
         cursor = connection.execute(
             """
-            UPDATE fichas
-            SET cliente_uuid = ?,
-                modelo_uuid = ?,
-                matricula = ?,
-                kilometraje = ?,
-                fecha = ?,
-                nombre_ficha = ?
+            UPDATE sheets
+            SET client_uuid = ?,
+                model_uuid = ?,
+                plate = ?,
+                mileage = ?,
+                date = ?,
+                total = COALESCE(?, total)
             WHERE uuid = ?
             """,
             (
                 client_uuid,
                 model_uuid,
-                matricula,
-                kilometraje,
-                fecha.strftime("%Y-%m-%d"),
-                filename,
-                ficha_uuid
+                license_plate,
+                mileage,
+                date.strftime("%Y-%m-%d"),
+                total,
+                sheet_uuid
             )
         )
         if cursor.rowcount == 0:
             raise ValueError("La ficha no existe en la base de datos.")
 
-        os.replace(temporary_html, new_html)
-        os.replace(temporary_pdf, new_pdf)
-        if renamed:
-            old_pdf = filesystem.PDF / f"{Path(current_filename).stem}.pdf"
-            if current_html.exists():
-                current_html.unlink()
-            if old_pdf.exists():
-                old_pdf.unlink()
+        os.replace(temporary_html, current_html)
         connection.commit()
         committed = True
+        _schedule_sheet_pdf(sheet_uuid, html_pdf)
 
         for backup in backups.values():
             try:
                 backup.unlink()
-            except OSError as error_limpieza:
-                print("ERROR ELIMINANDO COPIA DE SEGURIDAD:", error_limpieza)
+            except OSError as cleanup_error:
+                print("ERROR ELIMINANDO COPIA DE SEGURIDAD:", cleanup_error)
 
-        return {
-            "ok": True,
-            "renamed": renamed,
-            "newName": filename,
-            "newUrl": f"/notas/{quote(filename)}",
-            "title": soup.title.string if soup.title else Path(filename).stem
-        }
+        return {"ok": True}
     except Exception:
         if not committed:
             connection.rollback()
@@ -583,25 +705,24 @@ def sync_sheet_record_and_files(
                         os.replace(backups[path], path)
                     elif not existed_before.get(path, True) and path.exists():
                         path.unlink()
-                except OSError as error_limpieza:
+                except OSError as cleanup_error:
                     rollback_complete = False
-                    print("ERROR RESTAURANDO ARCHIVO DE FICHA:", error_limpieza)
+                    print("ERROR RESTAURANDO ARCHIVO DE FICHA:", cleanup_error)
         raise
     finally:
         connection.close()
-        for temporary in (temporary_html, temporary_pdf):
-            if temporary.exists():
-                try:
-                    temporary.unlink()
-                except OSError as error_limpieza:
-                    print("ERROR ELIMINANDO ARCHIVO TEMPORAL:", error_limpieza)
+        if temporary_html.exists():
+            try:
+                temporary_html.unlink()
+            except OSError as cleanup_error:
+                print("ERROR ELIMINANDO ARCHIVO TEMPORAL:", cleanup_error)
         if committed or rollback_complete:
             for backup in backups.values():
                 if backup.exists():
                     try:
                         backup.unlink()
-                    except OSError as error_limpieza:
-                        print("ERROR ELIMINANDO COPIA DE SEGURIDAD:", error_limpieza)
+                    except OSError as cleanup_error:
+                        print("ERROR ELIMINANDO COPIA DE SEGURIDAD:", cleanup_error)
 
 
 def _update_sheet_header(
@@ -609,32 +730,33 @@ def _update_sheet_header(
     client,
     brand,
     model,
-    matricula,
-    fecha,
-    kilometraje,
+    license_plate,
+    date,
+    mileage,
+    total,
     connection
 ):
     soup = BeautifulSoup(html, "html.parser")
     clients = connection.execute(
-        "SELECT uuid, nombre FROM clientes ORDER BY nombre COLLATE NOCASE"
+        "SELECT uuid, name FROM clients ORDER BY name COLLATE NOCASE"
     ).fetchall()
     brands = connection.execute(
-        "SELECT uuid, nombre FROM marcas ORDER BY nombre COLLATE NOCASE"
+        "SELECT uuid, name FROM brands ORDER BY name COLLATE NOCASE"
     ).fetchall()
     models = connection.execute(
         """
-        SELECT uuid, nombre
-        FROM modelos
-        WHERE marca_uuid = ?
-        ORDER BY nombre COLLATE NOCASE
+        SELECT uuid, name
+        FROM models
+        WHERE brand_uuid = ?
+        ORDER BY name COLLATE NOCASE
         """,
         (brand["uuid"],)
     ).fetchall()
 
     for element_id, records, selected in (
-        ("cliente", clients, client["uuid"]),
-        ("marca", brands, brand["uuid"]),
-        ("modelo", models, model["uuid"])
+        ("sheet-client", clients, client["uuid"]),
+        ("sheet-brand", brands, brand["uuid"]),
+        ("sheet-model", models, model["uuid"])
     ):
         select = soup.find(id=element_id)
         if not select:
@@ -642,32 +764,43 @@ def _update_sheet_header(
         select.clear()
         for record in records:
             option = soup.new_tag("option", value=record["uuid"])
-            option.string = record["nombre"]
+            option.string = record["name"]
             if record["uuid"] == selected:
                 option["selected"] = ""
             select.append(option)
-        if element_id == "modelo":
+        if element_id == "sheet-model":
             select.attrs.pop("disabled", None)
 
     for element_id, value in (
-        ("matricula", matricula),
-        ("fecha", fecha.strftime("%Y-%m-%d")),
-        ("kilometraje", "" if kilometraje is None else str(kilometraje))
+        ("sheet-license-plate", license_plate),
+        ("sheet-date", date.strftime("%Y-%m-%d")),
+        ("sheet-mileage", "" if mileage is None else str(mileage))
     ):
         element = soup.find(id=element_id)
         if element:
             element["value"] = value
 
-    if soup.title:
-        soup.title.string = (
-            f"LoworkShop_{client['nombre']}_{matricula}"
-        )
+    total_input = soup.select_one(".total-price-input")
+    if total_input:
+        total_input["value"] = f"{total:.2f}"
+
     return soup
 
 
 def _prepare_sheet_pdf(html, pdf_html=None):
     source = BeautifulSoup(html, "html.parser")
     soup = BeautifulSoup(pdf_html or html, "html.parser")
+    if soup.body:
+        soup.body["data-can-print"] = "true"
+
+    for element in soup.select("[href], [src]"):
+        for attribute in ("href", "src"):
+            resource_url = element.get(attribute)
+            if resource_url and (
+                resource_url.startswith(("../assets/", "../img/"))
+                or resource_url == "../index.html"
+            ):
+                element[attribute] = f"../{resource_url}"
 
     for image in soup.select("img[data-image-id]"):
         image_path = INDEX_IMAGES.get(image.get("data-image-id"))
@@ -681,14 +814,36 @@ def _prepare_sheet_pdf(html, pdf_html=None):
     for source_control, pdf_control in zip(source_controls, pdf_controls):
         if source_control.name == "select":
             selected = source_control.find("option", selected=True)
+            if selected is None:
+                selected = source_control.find("option")
             value = selected.get_text() if selected else ""
+            if pdf_control.name == "select":
+                source_options = source_control.find_all("option")
+                pdf_options = pdf_control.find_all("option")
+                selected_index = next(
+                    (
+                        index for index, option in enumerate(source_options)
+                        if option is selected
+                    ),
+                    None
+                )
+                for option in pdf_options:
+                    option.attrs.pop("selected", None)
+                if selected_index is not None and selected_index < len(pdf_options):
+                    pdf_options[selected_index]["selected"] = ""
+            elif pdf_control.name == "span":
+                pdf_control.clear()
+                pdf_control.string = value
         else:
             value = source_control.get("value", "")
-        pdf_control.clear()
-        pdf_control.string = value
+            if pdf_control.name == "input":
+                pdf_control["value"] = value
+            elif pdf_control.name == "span":
+                pdf_control.clear()
+                pdf_control.string = value
 
     for control in soup.select(
-        ".precio-input, .precio-total-input, .info-value"
+        ".labor-cost-input, .total-price-input, .info-value"
     ):
         if control.name == "span":
             continue
@@ -698,6 +853,8 @@ def _prepare_sheet_pdf(html, pdf_html=None):
             span["style"] = control["style"]
         if control.name == "select":
             selected = control.find("option", selected=True)
+            if selected is None:
+                selected = control.find("option")
             span.string = selected.get_text() if selected else ""
         else:
             span.string = control.get("value", "")
@@ -705,38 +862,66 @@ def _prepare_sheet_pdf(html, pdf_html=None):
     return str(soup)
 
 
-def _send_sheet_sync_result(handler, result):
-    if result.get("conflict"):
-        return handler.send_json(
-            409,
-            {**result, "error": "Ya existe una hoja con ese nombre."}
-        )
-    return handler.send_json(200, result)
-
-
 def _read_sheet_sync_payload(data, header_key, require_header=False):
     if not isinstance(data, dict):
         raise ValueError("Los datos de guardado no son válidos.")
 
-    name = data.get("name")
+    sheet_uuid = _parse_sheet_uuid(data.get("uuid"))
     header_data = data.get(header_key)
-    if not isinstance(name, str) or not name or Path(name).name != name:
-        raise ValueError("El nombre de la hoja no es válido.")
     if header_data is None and not require_header:
-        return name, None, False
-    if not isinstance(header_data, dict) or not header_data.get("uuid"):
+        return sheet_uuid, None
+    if not isinstance(header_data, dict):
         raise ValueError("Los datos de cabecera no son válidos.")
+    return sheet_uuid, header_data
 
-    overwrite = data.get("overwrite", False)
-    if not isinstance(overwrite, bool):
-        raise ValueError("La opción de sobrescritura no es válida.")
-    return name, header_data, overwrite
+
+def _read_collaboration_fields(data):
+    base_revision = data.get("baseRevision")
+    origin = data.get("tabId")
+    if base_revision is not None and not isinstance(base_revision, str):
+        raise ValueError("La revisión de la hoja no es válida.")
+    if origin is not None:
+        origin = presence.parse_tab_id(origin)
+    return base_revision, origin
+
+
+def _send_sheet_conflict(handler, current_revision):
+    return handler.send_json(409, {
+        "ok": False,
+        "conflict": True,
+        "revision": current_revision,
+        "error": "La hoja fue modificada por otra sesión."
+    })
+
+
+def _write_sheet_files(sheet_uuid, header_data, html, html_pdf):
+    if header_data is not None:
+        sync_sheet_record_and_files(
+            sheet_uuid,
+            header_data,
+            html,
+            html_pdf
+        )
+        return
+
+    html_path = _sheet_html_path(sheet_uuid)
+    if not html_path.is_file():
+        raise FileNotFoundError(f"No existe la hoja: {html_path}")
+    html_pdf = _prepare_sheet_pdf(html, html_pdf)
+
+    temporary_html = filesystem.NOTES / f".{uuid4()}.html.tmp"
+    try:
+        temporary_html.write_text(html, encoding="utf-8")
+        os.replace(temporary_html, html_path)
+    finally:
+        temporary_html.unlink(missing_ok=True)
+    _schedule_sheet_pdf(sheet_uuid, html_pdf)
 
 
 def api_save_sheet(handler):
     try:
         data = handler.read_json()
-        name, header_data, overwrite = _read_sheet_sync_payload(
+        sheet_uuid, header_data = _read_sheet_sync_payload(
             data,
             "datosCabecera"
         )
@@ -747,62 +932,18 @@ def api_save_sheet(handler):
             or not isinstance(html_pdf, str)
         ):
             raise ValueError("Los datos de guardado no son válidos.")
+        base_revision, origin = _read_collaboration_fields(data)
 
-        if header_data is not None:
-            result = sync_sheet_record_and_files(
-                header_data["uuid"],
-                name,
-                header_data,
-                html,
-                html_pdf,
-                overwrite
-            )
-            return _send_sheet_sync_result(handler, result)
+        with _sheet_write_lock:
+            _, current_revision = _read_sheet_revision(_sheet_html_path(sheet_uuid))
+            if base_revision is not None and base_revision != current_revision:
+                return _send_sheet_conflict(handler, current_revision)
 
-        ruta_html = filesystem.NOTES / f"{name}.html"
-        if not ruta_html.is_file():
-            raise FileNotFoundError(f"No existe la hoja: {ruta_html}")
-        ruta_pdf = filesystem.PDF / f"{name}.pdf"
-        html_pdf = _prepare_sheet_pdf(html, html_pdf)
+            _write_sheet_files(sheet_uuid, header_data, html, html_pdf)
+            _, revision = _read_sheet_revision(_sheet_html_path(sheet_uuid))
 
-        token = str(uuid4())
-        temporary_html = filesystem.NOTES / f".{token}.html.tmp"
-        temporary_pdf = filesystem.PDF / f".{token}.pdf.tmp"
-        backup_html = filesystem.NOTES / f".{token}.html.backup"
-        backup_pdf = filesystem.PDF / f".{token}.pdf.backup"
-        if ruta_html.exists():
-            shutil.copy2(ruta_html, backup_html)
-        if ruta_pdf.exists():
-            shutil.copy2(ruta_pdf, backup_pdf)
-        replaced_html = False
-        replaced_pdf = False
-        try:
-            temporary_html.write_text(html, encoding="utf-8")
-            HTML(
-                string=html_pdf,
-                base_url=ruta_html.parent
-            ).write_pdf(temporary_pdf)
-            os.replace(temporary_html, ruta_html)
-            replaced_html = True
-            os.replace(temporary_pdf, ruta_pdf)
-            replaced_pdf = True
-        except Exception:
-            if replaced_html:
-                if backup_html.exists():
-                    os.replace(backup_html, ruta_html)
-                elif ruta_html.exists():
-                    ruta_html.unlink()
-            if replaced_pdf:
-                if backup_pdf.exists():
-                    os.replace(backup_pdf, ruta_pdf)
-                elif ruta_pdf.exists():
-                    ruta_pdf.unlink()
-            raise
-        finally:
-            for path in (temporary_html, temporary_pdf, backup_html, backup_pdf):
-                if path.exists():
-                    path.unlink()
-        return handler.send_json(200, {"ok": True})
+        _notify_sheet_content(sheet_uuid, revision, origin)
+        return handler.send_json(200, {"ok": True, "revision": revision})
     except ValueError as error:
         return handler.send_json(400, {"ok": False, "error": str(error)})
     except Exception as error:
@@ -816,19 +957,18 @@ def api_save_sheet(handler):
 def api_update_sheet_metadata(handler):
     try:
         data = handler.read_json()
-        name, header_data, overwrite = _read_sheet_sync_payload(
+        sheet_uuid, header_data = _read_sheet_sync_payload(
             data,
             "headerData",
             require_header=True
         )
 
-        result = sync_sheet_record_and_files(
-            header_data["uuid"],
-            name,
-            header_data,
-            overwrite=overwrite
-        )
-        return _send_sheet_sync_result(handler, result)
+        with _sheet_write_lock:
+            sync_sheet_record_and_files(sheet_uuid, header_data)
+            _, revision = _read_sheet_revision(_sheet_html_path(sheet_uuid))
+
+        _notify_sheet_content(sheet_uuid, revision)
+        return handler.send_json(200, {"ok": True, "revision": revision})
     except ValueError as error:
         return handler.send_json(400, {"ok": False, "error": str(error)})
     except Exception as error:
@@ -851,19 +991,25 @@ def api_delete_sheet(handler):
                 {"error": "Los datos para eliminar la hoja no son válidos."}
             )
 
-        nombre = data.get("name")
-
-        if not isinstance(nombre, str) or not nombre or Path(nombre).name != nombre:
+        try:
+            sheet_uuid = _parse_sheet_uuid(data.get("uuid"))
+        except ValueError:
             return handler.send_json(
                 400,
                 {
-                    "error": "Nombre de hoja no válido."
+                    "error": "Identificador de hoja no válido."
                 }
             )
 
-        ruta_html = filesystem.NOTES / nombre
+        html_path = _sheet_html_path(sheet_uuid)
+        pdf_path = _sheet_pdf_path(sheet_uuid)
 
-        if not ruta_html.is_file():
+        connection = database.connect()
+        sheet_record = connection.execute(
+            "SELECT uuid FROM sheets WHERE uuid = ?",
+            (sheet_uuid,)
+        ).fetchone()
+        if not sheet_record and not html_path.is_file():
             return handler.send_json(
                 404,
                 {
@@ -871,32 +1017,21 @@ def api_delete_sheet(handler):
                 }
             )
 
-        nombre_pdf = Path(nombre).stem + ".pdf"
-        ruta_pdf = filesystem.PDF / nombre_pdf
+        # Bajo el lock para que una renderización en curso no recree el PDF
+        with _sheet_write_lock:
+            html_path.unlink(missing_ok=True)
+            pdf_path.unlink(missing_ok=True)
 
-        with ruta_html.open("r", encoding="utf-8") as file:
-            soup = BeautifulSoup(file.read(), "html.parser")
-        ficha_meta = soup.find("meta", attrs={"name": "ficha-uuid"})
-        ficha_uuid = ficha_meta.get("content") if ficha_meta else None
-
-        connection = database.connect()
-        if not ficha_uuid:
-            ficha = connection.execute(
-                "SELECT uuid FROM fichas WHERE nombre_ficha = ?",
-                (nombre,)
-            ).fetchone()
-            ficha_uuid = ficha["uuid"] if ficha else None
-
-        ruta_html.unlink()
-        if ruta_pdf.is_file():
-            ruta_pdf.unlink()
-
-        if ficha_uuid:
-            connection.execute(
-                "DELETE FROM fichas WHERE uuid = ?",
-                (ficha_uuid,)
-            )
+        connection.execute(
+            "DELETE FROM sheets WHERE uuid = ?",
+            (sheet_uuid,)
+        )
         connection.commit()
+        events.EVENT_MANAGER.notify(
+            "sheet",
+            "sheet-deleted",
+            {"uuid": sheet_uuid}
+        )
 
         return handler.send_json(
             200,
@@ -921,28 +1056,16 @@ def api_delete_sheet(handler):
         if connection:
             connection.close()
 
-def generate_sheet_name(cliente, matricula, modelo, fecha):
-
-    cliente = cliente.strip().upper()
-    matricula = matricula.strip().upper()
-    modelo = modelo.strip().upper()
-
-    # Eliminar caracteres no válidos para nombres de archivo
-    cliente = re.sub(r'[<>:"/\\|?*]', '', cliente)
-    matricula = re.sub(r'[<>:"/\\|?*]', '', matricula)
-    modelo = re.sub(r'[<>:"/\\|?*]', '', modelo)
-    fecha_str = fecha.strftime("%Y-%m-%d")
-
-    return f"{cliente}_{matricula}_{modelo}_{fecha_str}"
-
-def get_sheet_image_id(ruta_hoja):
+def get_sheet_image_id(sheet_path):
     """Obtiene el identificador de la imagen de catálogo de una hoja."""
 
     try:
-        with ruta_hoja.open("r", encoding="utf-8") as archivo:
-            soup = BeautifulSoup(archivo, "html.parser")
+        with sheet_path.open("r", encoding="utf-8") as file:
+            soup = BeautifulSoup(file, "html.parser")
 
-        model_img = soup.select_one("#modelImg[data-image-id]")
+        model_img = soup.select_one(
+            "#vehicle-image[data-image-id], #modelImg[data-image-id]"
+        )
 
         if model_img is None:
             return None
@@ -950,5 +1073,5 @@ def get_sheet_image_id(ruta_hoja):
         return model_img.get("data-image-id") or None
 
     except (OSError, UnicodeDecodeError) as e:
-        print(f"ERROR LEYENDO IMAGEN DE HOJA {ruta_hoja.name}: {e}")
+        print(f"ERROR LEYENDO IMAGEN DE HOJA {sheet_path.name}: {e}")
         return None

@@ -12,12 +12,14 @@ async function request(url, method, payload = null) {
     }
 
     const response = await fetch(url, options);
+    redirectIfUnauthorized(response, url);
 
     const data = await response.json();
 
     if (!response.ok || data.ok === false) {
         const error = new Error(data.error || `HTTP ${response.status}`);
         error.conflict = data.conflict === true;
+        error.revision = data.revision;
         error.newName = data.newName;
         throw error;
     }
@@ -27,9 +29,12 @@ async function request(url, method, payload = null) {
 
 async function get(url, options = {}) {
     const response = await fetch(url, options);
+    redirectIfUnauthorized(response, url);
 
     if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        const error = new Error(`HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
     }
 
     const data = await response.json();
@@ -43,12 +48,30 @@ async function get(url, options = {}) {
 
 async function getHtml(url) {
     const response = await fetch(url);
+    redirectIfUnauthorized(response, url);
 
     if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
     }
 
     return response.text();
+}
+
+async function getBinary(url) {
+    const response = await fetch(url, { cache: "no-store" });
+    redirectIfUnauthorized(response, url);
+
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+
+    return response.arrayBuffer();
+}
+
+function redirectIfUnauthorized(response, url) {
+    if (response.status === 401 && url !== "/api/auth/login") {
+        window.location.replace("/login.html");
+    }
 }
 
 async function post(url, payload) {
@@ -63,9 +86,20 @@ async function del(url, payload) {
     return request(url, "DELETE", payload);
 }
 
+let currentPermissions = new Set();
+
 const API = {
+    setPermissions(permissions) {
+        currentPermissions = new Set(
+            Array.isArray(permissions) ? permissions : []
+        );
+    },
+    hasPermission(permission) {
+        return currentPermissions.has(permission);
+    },
+
     // SSE
-    subscribe(channel, onUpdate, signal = null) {
+    subscribe(channel, onUpdate, signal = null, eventNames = ["update"]) {
         if (!("EventSource" in window)) {
             console.warn("EventSource no soportado en este entorno.");
             return null;
@@ -78,9 +112,28 @@ const API = {
         const source = new EventSource(
             `/api/stream/${encodeURIComponent(channel)}`
         );
-        source.addEventListener("update", () => {
-            if (!signal?.aborted && typeof onUpdate === "function") {
-                onUpdate();
+        let checkingSession = false;
+        eventNames.forEach(eventName => {
+            source.addEventListener(eventName, event => {
+                if (!signal?.aborted && typeof onUpdate === "function") {
+                    onUpdate(JSON.parse(event.data || "{}"), eventName);
+                }
+            });
+        });
+        source.addEventListener("error", async () => {
+            if (checkingSession || signal?.aborted) {
+                return;
+            }
+            checkingSession = true;
+            try {
+                const session = await API.getSession();
+                if (!session.authenticated) {
+                    window.location.replace("/login.html");
+                }
+            } catch (error) {
+                console.error("Error comprobando la sesión:", error);
+            } finally {
+                checkingSession = false;
             }
         });
 
@@ -112,39 +165,73 @@ const API = {
     getDatabaseRecords(table) {
         return get(`/api/database/records?table=${encodeURIComponent(table)}`);
     },
+    getCalendarEvents(start, end, signal) {
+        const query = new URLSearchParams({ start, end });
+        return get(`/api/events?${query}`, { signal });
+    },
+    getCalendarWorkers() {
+        return get("/api/calendar/workers");
+    },
+    getSession() {
+        return get("/api/auth/session");
+    },
     getImage(id) {
         return `/api/get-image/${id}`;
     },
     loadView(view) {
         return getHtml(`/api/get-view/${view}`);
     },
-    loadSheet(sheet) {
-        return get(`/api/get-sheet/${encodeURIComponent(sheet)}`);
+    loadSheet(sheetUuid) {
+        return get(`/api/get-sheet/${encodeURIComponent(sheetUuid)}`);
+    },
+    getSheetPdf(sheetUuid) {
+        return getBinary(`/pdf/${encodeURIComponent(sheetUuid)}.pdf`);
     },
 
     // POST
+    login(username, password) {
+        return post("/api/auth/login", { username, password });
+    },
+    logout() {
+        return post("/api/auth/logout", {});
+    },
+    saveProfilePhoto(image) {
+        return post("/api/profile/photo", { image });
+    },
+    updateProfileEmail(email) {
+        return post("/api/profile/email", { email });
+    },
+    changeProfilePassword(currentPassword, newPassword) {
+        return post("/api/profile/password", {
+            current_password: currentPassword,
+            new_password: newPassword
+        });
+    },
     createSheet(data) {
         return post("/api/create-sheet", data);
     },
-    saveSheet(name, html, pdfHtml, datosCabecera = null, overwrite = false) {
+    createCalendarEvent(data) {
+        return post("/api/events", data);
+    },
+    saveSheet(uuid, html, pdfHtml, headerData = null, baseRevision = null, tabId = null) {
         return post("/api/save-sheet", {
-            name,
+            uuid,
             html,
             pdfHtml,
-            datosCabecera,
-            overwrite
+            datosCabecera: headerData,
+            baseRevision,
+            tabId
         });
     },
-    updateSheetMetadata(name, headerData, overwrite = false) {
+    updateSheetMetadata(uuid, headerData) {
         return post("/api/update-sheet-metadata", {
-            name,
-            headerData,
-            overwrite
+            uuid,
+            headerData
         });
     },
-    eliminateSheet(name) {
+    eliminateSheet(uuid) {
         return post("/api/delete-sheet", {
-            name
+            uuid
         })
     },
     savePhoto(brand, model, name, image, overwrite = false) {
@@ -177,12 +264,12 @@ const API = {
     },
 
     // PUT
-    saveCover(tipo, marca, modelo, imagen) {
+    saveCover(type, brand, model, image) {
         return put("/api/save-cover", {
-            tipo,
-            marca,
-            modelo,
-            imagen
+            tipo: type,
+            marca: brand,
+            modelo: model,
+            imagen: image
         })
     },
     renameAlbumItem(type, brand, model, imageId, newName, overwrite = false) {
@@ -203,13 +290,16 @@ const API = {
             data
         });
     },
+    updateCalendarEvent(uuid, data) {
+        return put("/api/events", { ...data, uuid });
+    },
 
     // DELETE
-    eliminateCover(tipo, marca, modelo) {
+    eliminateCover(type, brand, model) {
         return del("/api/delete-cover", {
-            tipo,
-            marca,
-            modelo
+            tipo: type,
+            marca: brand,
+            modelo: model
         })
     }, 
     eliminateAlbumFolder(type, brand, model) {
@@ -224,6 +314,31 @@ const API = {
             table,
             pkCol,
             pkValue
+        });
+    },
+    deleteCalendarEvent(uuid) {
+        return del("/api/events", { uuid });
+    },
+    deleteProfilePhoto() {
+        return del("/api/profile/photo", {});
+    },
+
+    getSheetState(uuid) {
+        return get(`/api/get-sheet-state/${encodeURIComponent(uuid)}`);
+    },
+    getSheetContent(uuid) {
+        return get(`/api/get-sheet-content/${encodeURIComponent(uuid)}`);
+    },
+    joinSheetPresence(uuid, tabId, field = null, typing = []) {
+        return post("/api/sheet-presence/join", { uuid, tabId, field, typing });
+    },
+    // keepalive permite enviar la salida al cerrar la pestaña
+    leaveSheetPresence(uuid, tabId) {
+        return fetch("/api/sheet-presence/leave", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ uuid, tabId }),
+            keepalive: true
         });
     }
 };

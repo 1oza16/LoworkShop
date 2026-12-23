@@ -1,0 +1,186 @@
+.settings-page {
+    min-width: 0;
+}
+
+.settings-profile-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 28px;
+    padding: 24px;
+    background: var(--white);
+    border: 1px solid #e3e3e3;
+}
+
+.settings-profile-photo-section {
+    display: grid;
+    flex: 0 0 196px;
+    justify-items: center;
+    gap: 12px;
+}
+
+.settings-profile-photo-container {
+    position: relative;
+    width: 180px;
+    height: 180px;
+    overflow: hidden;
+    border-radius: 50%;
+}
+
+.settings-profile-photo {
+    width: 180px;
+    height: 180px;
+    flex: 0 0 180px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #f3f3f3;
+}
+
+.settings-profile-photo-zoom {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    background: rgba(0, 0, 0, 0.42);
+    cursor: zoom-in;
+    transition: opacity 0.15s ease;
+}
+
+.settings-profile-photo-container:hover .settings-profile-photo-zoom,
+.settings-profile-photo-zoom:focus-visible {
+    opacity: 1;
+}
+
+.settings-profile-photo-zoom[hidden] {
+    display: none;
+}
+
+.settings-profile-photo-zoom .icon-frame {
+    margin-right: 0;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+
+.settings-profile-photo-actions {
+    display: grid;
+    width: 100%;
+    gap: 8px;
+}
+
+.settings-profile-photo-actions[hidden] {
+    display: none;
+}
+
+.settings-profile-info {
+    display: grid;
+    flex: 1;
+    gap: 16px;
+    min-width: 0;
+}
+
+.settings-profile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.settings-profile-edit-options {
+    display: grid;
+    gap: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--gray-border);
+}
+
+.settings-profile-edit-options[hidden],
+.settings-email-form[hidden],
+.settings-password-form[hidden] {
+    display: none;
+}
+
+.settings-email-form,
+.settings-password-form {
+    display: grid;
+    gap: 12px;
+}
+
+.settings-email-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+}
+
+.settings-password-form {
+    padding-top: 16px;
+    border-top: 1px solid var(--gray-border);
+}
+
+.settings-password-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.settings-email-form .form-input,
+.settings-password-fields .form-input {
+    width: 100%;
+}
+
+.settings-profile-field {
+    display: grid;
+    gap: 4px;
+    overflow-wrap: anywhere;
+}
+
+.settings-profile-label {
+    color: var(--green);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+@media (max-width: 520px) {
+    .settings-profile-card {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 18px;
+    }
+
+    .settings-profile-photo-section {
+        width: 100%;
+        flex-basis: auto;
+    }
+
+    .settings-profile-photo {
+        width: 140px;
+        height: 140px;
+        flex-basis: 140px;
+    }
+
+    .settings-profile-photo-container {
+        width: 140px;
+        height: 140px;
+    }
+
+    .settings-profile-photo-actions {
+        max-width: 240px;
+    }
+
+    .settings-profile-info,
+    .settings-profile-actions {
+        width: 100%;
+    }
+
+    .settings-profile-actions button,
+    .settings-profile-photo-actions button,
+    .settings-email-form button,
+    .settings-password-form button {
+        width: 100%;
+    }
+
+    .settings-email-form,
+    .settings-password-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

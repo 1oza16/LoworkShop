@@ -1,14 +1,15 @@
-from core import filesystem
-import json
 import base64
-import urllib
-import urllib.request
+import json
 import mimetypes
 import shutil
+import urllib
+import urllib.request
 from pathlib import Path, PurePosixPath
-from uuid import uuid4
 from urllib.parse import quote, unquote, urlsplit
+from uuid import uuid4
 
+from backend import auth
+from core import filesystem
 INDEX = filesystem.PHOTOS / "index.json"
 IMAGE_IDS = filesystem.PHOTOS / ".image_ids.json"
 INDEX_IMAGES = {}
@@ -20,6 +21,25 @@ COVER_MIME_TYPES = {
     ".webp": "image/webp",
     ".gif": "image/gif"
 }
+
+
+def _can_replace_album_content(handler):
+    if auth.has_permission(
+        getattr(handler, "authenticated_user", None),
+        "album.delete"
+    ):
+        return True
+
+    handler.send_json(
+        403,
+        {
+            "ok": False,
+            "error": "No tienes permiso para reemplazar contenido existente."
+        }
+    )
+    return False
+
+
 INVALID_ALBUM_NAME_CHARACTERS = set('<>:"/\\|?*')
 RESERVED_WINDOWS_NAMES = {
     "CON", "PRN", "AUX", "NUL",
@@ -32,22 +52,22 @@ def api_get_cars_index(handler):
 
     try:
 
-        ruta_json = INDEX
+        json_path = INDEX
 
-        if not ruta_json.is_file():
+        if not json_path.is_file():
             generate_cars_index()
 
         with open(
-            ruta_json,
+            json_path,
             "r",
             encoding="utf-8"
         ) as f:
 
-            datos = json.load(f)
+            data = json.load(f)
 
         handler.send_json(
             200,
-            datos
+            data
         )
 
     except Exception as e:
@@ -68,9 +88,9 @@ def api_get_image(handler):
 
     try:
 
-        ruta = INDEX_IMAGES.get(image_id)
+        path = INDEX_IMAGES.get(image_id)
 
-        if ruta is None or not ruta.is_file():
+        if path is None or not path.is_file():
 
             handler.send_error(
                 404,
@@ -80,12 +100,12 @@ def api_get_image(handler):
             return
 
         mime = (
-            mimetypes.guess_type(ruta)[0]
+            mimetypes.guess_type(path)[0]
             or "application/octet-stream"
         )
 
         with open(
-            ruta,
+            path,
             "rb"
         ) as f:
 
@@ -124,9 +144,9 @@ def api_delete_image(handler):
 
         image_id = data["id"]
 
-        ruta = INDEX_IMAGES.get(image_id)
+        path = INDEX_IMAGES.get(image_id)
 
-        if ruta is None or not ruta.is_file():
+        if path is None or not path.is_file():
 
             return handler.send_json(
                 404,
@@ -136,8 +156,8 @@ def api_delete_image(handler):
                 }
             )
 
-        _forget_image_path(ruta)
-        ruta.unlink()
+        _forget_image_path(path)
+        path.unlink()
 
         generate_cars_index()
 
@@ -160,7 +180,7 @@ def api_delete_image(handler):
             }
         )
     
-# Guarda las imagenes (locales en base64 o por url) en la biblioteca de vehículos (fotos_coches).
+# Guarda imágenes locales o remotas en la biblioteca de vehículos.
 def api_save_photo(handler):
 
     try:
@@ -169,23 +189,26 @@ def api_save_photo(handler):
         if not isinstance(data, dict):
             raise ValueError("La petición no es válida.")
 
-        marca = _album_name(data.get("brand")) if data.get("brand") is not None else None
-        modelo = _album_name(data.get("model")) if data.get("model") is not None else None
-        nombre = _album_name(data.get("name"))
-        imagen = data.get("image")
+        brand = _album_name(data.get("brand")) if data.get("brand") is not None else None
+        model = _album_name(data.get("model")) if data.get("model") is not None else None
+        name = _album_name(data.get("name"))
+        image = data.get("image")
         overwrite = bool(data.get("overwrite", False))
 
-        if not marca or not modelo:
+        if overwrite and not _can_replace_album_content(handler):
+            return
+
+        if not brand or not model:
             raise ValueError("La marca y el modelo son obligatorios.")
 
-        carpeta_destino = filesystem.PHOTOS / marca / modelo
-        carpeta_destino.mkdir(parents=True, exist_ok=True)
+        destination_folder = filesystem.PHOTOS / brand / model
+        destination_folder.mkdir(parents=True, exist_ok=True)
 
-        nombre_base = Path(nombre).stem
-        extension = _get_image_extension(nombre, imagen)
-        ruta_archivo = carpeta_destino / f"{nombre_base}{extension}"
+        base_name = Path(name).stem
+        extension = _get_image_extension(name, image)
+        file_path = destination_folder / f"{base_name}{extension}"
 
-        if ruta_archivo.exists() and not overwrite:
+        if file_path.exists() and not overwrite:
             handler.send_json(409, {
                 "ok": False,
                 "conflict": True,
@@ -193,27 +216,27 @@ def api_save_photo(handler):
             })
             return
 
-        if ruta_archivo.exists() and overwrite:
-            _forget_image_path(ruta_archivo)
-            ruta_archivo.unlink()
+        if file_path.exists() and overwrite:
+            _forget_image_path(file_path)
+            file_path.unlink()
 
-        contenido = _get_image_content(imagen)
+        contenido = _get_image_content(image)
 
         with open(
-            ruta_archivo,
+            file_path,
             "wb"
         ) as f:
 
             f.write(contenido)
 
-        resultado = generate_cars_index()
+        result = generate_cars_index()
 
         handler.send_json(
             200,
             {
                 "ok": True,
-                "archivo": str(ruta_archivo),
-                "indice": resultado
+                "archivo": str(file_path),
+                "indice": result
             }
         )
 
@@ -238,26 +261,26 @@ def api_save_photo(handler):
         )
 
 
-def _get_image_extension(nombre, imagen):
-    extension = Path(nombre).suffix.lower()
+def _get_image_extension(name, image):
+    extension = Path(name).suffix.lower()
     if extension in VALID_EXTENSIONS:
         return extension
 
-    if not isinstance(imagen, dict):
+    if not isinstance(image, dict):
         raise ValueError("La imagen no es válida.")
 
-    extension = (imagen.get("extension") or "").lower()
+    extension = (image.get("extension") or "").lower()
     if extension not in VALID_EXTENSIONS:
         raise ValueError("La imagen debe tener una extensión permitida.")
 
     return extension
 
-def _get_image_content(imagen):
-    if not isinstance(imagen, dict):
+def _get_image_content(image):
+    if not isinstance(image, dict):
         raise ValueError("La imagen no es válida.")
 
-    origen = imagen.get("origen")
-    valor = imagen.get("valor")
+    origen = image.get("origen")
+    valor = image.get("valor")
     if not valor:
         raise ValueError("No hay contenido de imagen para guardar.")
 
@@ -294,52 +317,52 @@ def generate_cars_index():
             exist_ok=True
         )
 
-    for ruta_marca in filesystem.PHOTOS.iterdir():
+    for brand_path in filesystem.PHOTOS.iterdir():
 
-        if not ruta_marca.is_dir():
+        if not brand_path.is_dir():
             continue
 
-        if ruta_marca.name == "covers":
+        if brand_path.name == "covers":
             continue
 
-        marca = ruta_marca.name
+        brand = brand_path.name
 
-        modelos = {}
+        models = {}
 
-        for ruta_modelo in ruta_marca.iterdir():
+        for model_path in brand_path.iterdir():
 
-            if not ruta_modelo.is_dir():
+            if not model_path.is_dir():
                 continue
 
-            modelo = ruta_modelo.name
+            model = model_path.name
 
-            imagenes = []
+            images = []
 
-            for ruta_imagen in ruta_modelo.iterdir():
+            for image_path in model_path.iterdir():
 
                 if (
-                    ruta_imagen.is_file()
-                    and ruta_imagen.suffix.lower() in VALID_EXTENSIONS
+                    image_path.is_file()
+                    and image_path.suffix.lower() in VALID_EXTENSIONS
                 ):
-                    nombre = ruta_imagen.name
-                    relative_path = ruta_imagen.relative_to(
+                    name = image_path.name
+                    relative_path = image_path.relative_to(
                         filesystem.PHOTOS
                     ).as_posix()
-                    imagen_id = ids_by_path.get(relative_path)
-                    if imagen_id is None:
-                        imagen_id = str(uuid4())
+                    image_id = ids_by_path.get(relative_path)
+                    if image_id is None:
+                        image_id = str(uuid4())
 
-                    updated_image_ids[imagen_id] = relative_path
-                    INDEX_IMAGES[imagen_id] = ruta_imagen
+                    updated_image_ids[image_id] = relative_path
+                    INDEX_IMAGES[image_id] = image_path
 
-                    imagenes.append({
-                        "id": imagen_id,
-                        "nombre": nombre
+                    images.append({
+                        "id": image_id,
+                        "nombre": name
                     })
 
-            modelos[modelo] = imagenes
+            models[model] = images
 
-        indice[marca] = modelos
+        indice[brand] = models
 
     if updated_image_ids != image_ids:
         _save_image_ids(updated_image_ids)
@@ -356,12 +379,12 @@ def generate_cars_index():
             indent=2
         )
 
-    total_marcas = len(indice)
-    total_modelos = sum(
+    brand_count = len(indice)
+    model_count = sum(
         len(m)
         for m in indice.values()
     )
-    total_imagenes = sum(
+    image_count = sum(
         len(imgs)
         for m in indice.values()
         for imgs in m.values()
@@ -369,9 +392,9 @@ def generate_cars_index():
 
     return {
         "ok": True,
-        "marcas": total_marcas,
-        "modelos": total_modelos,
-        "imagenes": total_imagenes
+        "marcas": brand_count,
+        "modelos": model_count,
+        "imagenes": image_count
     }
 
 def _load_image_ids():
@@ -447,16 +470,16 @@ def api_get_cover(handler):
             handler.send_error(404, "Portada no encontrada")
             return
 
-        rutas = _cover_paths(cover_id)
+        paths = _cover_paths(cover_id)
 
-        if not rutas:
+        if not paths:
             handler.send_error(404, "Portada no encontrada")
             return
 
-        ruta = rutas[0]
-        mime = COVER_MIME_TYPES[ruta.suffix.lower()]
+        path = paths[0]
+        mime = COVER_MIME_TYPES[path.suffix.lower()]
 
-        with open(ruta, "rb") as f:
+        with open(path, "rb") as f:
             contenido = f.read()
 
         handler.send_response(200)
@@ -490,44 +513,44 @@ def api_get_covers_index(handler):
             handler.send_json(200, {})
             return
 
-        for archivo in filesystem.COVERS.iterdir():
+        for file in filesystem.COVERS.iterdir():
 
             if (
-                not archivo.is_file()
-                or archivo.suffix.lower() not in VALID_EXTENSIONS
+                not file.is_file()
+                or file.suffix.lower() not in VALID_EXTENSIONS
             ):
                 continue
 
-            nombre = archivo.stem
-            url_portada = f"/api/get-cover/{quote(nombre, safe='')}"
+            name = file.stem
+            url_portada = f"/api/get-cover/{quote(name, safe='')}"
 
             # Modelo: audi_a3.jpg
-            if "_" in nombre:
+            if "_" in name:
 
-                marca, modelo = nombre.split("_", 1)
+                brand, model = name.split("_", 1)
 
-                if marca not in portadas:
-                    portadas[marca] = {
-                        "portada": f"/api/get-cover/{quote(marca, safe='')}",
+                if brand not in portadas:
+                    portadas[brand] = {
+                        "portada": f"/api/get-cover/{quote(brand, safe='')}",
                         "modelos": {}
                     }
 
-                portadas[marca]["modelos"][modelo] = (
+                portadas[brand]["modelos"][model] = (
                     url_portada
                 )
 
             else:
 
-                marca = nombre
+                brand = name
 
-                if marca not in portadas:
-                    portadas[marca] = {
+                if brand not in portadas:
+                    portadas[brand] = {
                         "portada": url_portada,
                         "modelos": {}
                     }
 
                 else:
-                    portadas[marca]["portada"] = url_portada
+                    portadas[brand]["portada"] = url_portada
 
         handler.send_json(200, portadas)
 
@@ -548,38 +571,38 @@ def api_save_cover(handler):
 
         data = handler.read_json()
 
-        tipo = data["tipo"].strip().lower()
-        marca = data["marca"].strip().lower()
-        modelo = data.get("modelo", "").strip().lower()
-        imagen = data["imagen"]
+        item_type = data["tipo"].strip().lower()
+        brand = data["marca"].strip().lower()
+        model = data.get("modelo", "").strip().lower()
+        image = data["imagen"]
 
-        if tipo not in ("marca", "modelo"):
+        if item_type not in ("marca", "modelo"):
             raise ValueError("Tipo de portada no válido.")
 
-        if not marca:
+        if not brand:
             raise ValueError("La marca es obligatoria.")
 
-        if tipo == "modelo" and not modelo:
+        if item_type == "modelo" and not model:
             raise ValueError("El modelo es obligatorio.")
 
         # El backend decide el nombre y conserva una extensión permitida.
-        if tipo == "marca":
-            cover_id = marca
+        if item_type == "marca":
+            cover_id = brand
         else:
-            cover_id = f"{marca}_{modelo}"
+            cover_id = f"{brand}_{model}"
 
         filesystem.COVERS.mkdir(
             parents=True,
             exist_ok=True
         )
 
-        origen = imagen["origen"]
-        valor = imagen["valor"]
+        origen = image["origen"]
+        valor = image["valor"]
 
         if origen == "base64":
             extension = _cover_extension(
-                imagen.get("extension", ""),
-                imagen.get("content_type", "")
+                image.get("extension", ""),
+                image.get("content_type", "")
             )
             contenido = base64.b64decode(valor)
 
@@ -602,21 +625,21 @@ def api_save_cover(handler):
         else:
             raise ValueError("Origen de imagen no válido.")
 
-        nombre = f"{cover_id}{extension}"
-        ruta_portada = filesystem.COVERS / nombre
+        name = f"{cover_id}{extension}"
+        cover_path = filesystem.COVERS / name
 
-        with open(ruta_portada, "wb") as f:
+        with open(cover_path, "wb") as f:
             f.write(contenido)
 
-        for ruta_anterior in _cover_paths(cover_id):
-            if ruta_anterior != ruta_portada:
-                ruta_anterior.unlink()
+        for previous_path in _cover_paths(cover_id):
+            if previous_path != cover_path:
+                previous_path.unlink()
 
         handler.send_json(
             200,
             {
                 "ok": True,
-                "nombre": nombre
+                "nombre": name
             }
         )
 
@@ -638,30 +661,30 @@ def api_delete_cover(handler):
 
         data = handler.read_json()
 
-        tipo = data["tipo"].strip().lower()
-        marca = (data.get("marca") or "").strip().lower()
-        modelo = (data.get("modelo") or "").strip().lower()
+        item_type = data["tipo"].strip().lower()
+        brand = (data.get("marca") or "").strip().lower()
+        model = (data.get("modelo") or "").strip().lower()
 
-        if tipo not in ("marca", "modelo"):
+        if item_type not in ("marca", "modelo"):
             raise ValueError("Tipo de portada no válido.")
 
-        if not marca:
+        if not brand:
             raise ValueError("La marca es obligatoria.")
 
         # El mismo criterio utilizado al guardar.
-        if tipo == "marca":
-            cover_id = marca
+        if item_type == "marca":
+            cover_id = brand
 
         else:
 
-            if not modelo:
+            if not model:
                 raise ValueError("El modelo es obligatorio.")
 
-            cover_id = f"{marca}_{modelo}"
+            cover_id = f"{brand}_{model}"
 
-        rutas = _cover_paths(cover_id)
+        paths = _cover_paths(cover_id)
 
-        if not rutas:
+        if not paths:
 
             handler.send_json(
                 404,
@@ -673,14 +696,14 @@ def api_delete_cover(handler):
 
             return
 
-        for ruta_portada in rutas:
-            ruta_portada.unlink()
+        for cover_path in paths:
+            cover_path.unlink()
 
         handler.send_json(
             200,
             {
                 "ok": True,
-                "nombre": rutas[0].name
+                "nombre": paths[0].name
             }
         )
 
@@ -701,12 +724,12 @@ def _cover_paths(cover_id):
         return []
 
     return [
-        archivo
-        for archivo in filesystem.COVERS.iterdir()
+        file
+        for file in filesystem.COVERS.iterdir()
         if (
-            archivo.is_file()
-            and archivo.stem == cover_id
-            and archivo.suffix.lower() in VALID_EXTENSIONS
+            file.is_file()
+            and file.stem == cover_id
+            and file.suffix.lower() in VALID_EXTENSIONS
         )
     ]
 
@@ -747,6 +770,12 @@ def api_rename_album_item(handler):
         data = handler.read_json()
         if not isinstance(data, dict):
             raise ValueError("La petición no es válida.")
+
+        if (
+            data.get("overwrite", False)
+            and not _can_replace_album_content(handler)
+        ):
+            return
 
         new_name = _album_name(data.get("newName"))
         moves, target_covers = _rename_moves(data, new_name)
@@ -895,6 +924,12 @@ def api_create_album_folder(handler):
         data = handler.read_json()
         if not isinstance(data, dict):
             raise ValueError("La petición no es válida.")
+
+        if (
+            data.get("overwrite", False)
+            and not _can_replace_album_content(handler)
+        ):
+            return
 
         item_type = str(data.get("type", "")).strip().lower()
         brand = _album_name(data.get("brand")) if data.get("brand") is not None else None

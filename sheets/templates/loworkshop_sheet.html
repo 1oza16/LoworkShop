@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="ficha-uuid" content="{FICHA_UUID}">
+    <link rel="shortcut icon" href="../../img/favicon.ico" type="image/x-icon">
+    <link rel="stylesheet" href="../../assets/common/variables.css">
+    <link rel="stylesheet" href="../../assets/common/common.css">
+    <link rel="stylesheet" href="../../assets/sheet/sheet.css">
+    <title>LoworkShop</title>
+</head>
+
+<body data-can-print="false">
+    <div id="saveStatusBar" class="save-status-bar">
+
+        <div class="save-status-left">
+            <img src="../../img/favicon.ico" alt="LoworkShop" width="18px">
+            <span id="saveFileName">Nueva hoja</span>
+        </div>
+        
+        <div class="save-status-right">
+            <span id="saveState" class="save-state saved">Guardado</span>
+            <span id="saveTime" class="save-time">--</span>
+        </div>
+    </div>
+
+    <hr class="divider">
+
+    <div class="header">
+        
+        <a href="../../index.html" aria-label="Volver a la página principal">
+            <img src="../../img/isologo.png" alt="Lozano Workshop" class="logo">
+        </a>
+        <div>
+            <div class="model-image-wrapper">
+                <img src="" alt="" class="model" id="vehicle-image" data-image-id="" onclick="openVehicleImageModal()">
+                <button type="button" class="thumb-action" onclick="removeImage(event)" title="Quitar imagen" aria-label="Quitar imagen" style="display:none;">
+                    <img src="../../img/icons/cancel-red.png" alt="">
+                </button>
+            </div>
+            <input type="file" id="vehicle-image-upload" accept="image/*" onchange="changeLogo(event)" style="display:none;">
+            <label id="add-vehicle-image" class="model-upload-label" onclick="openVehicleImageModal()">Añadir foto coche</label>
+        </div>
+    </div>
+    
+    <!-- Biblioteca de vehículos -->
+    <div class="modal-overlay" id="vehicle-image-modal" onclick="if(event.target===this) closeCarsModal()">
+        <div class="modal-box">
+            <div class="modal-header">
+                <div class="icon-frame">
+                    <img src="../../img/favicon.ico" alt="isologo" width="30px">
+                </div>
+                <h3 id="modal-title">BIBLIOTECA DE VEHÍCULOS</h3>
+                <button class="modal-close" type="button" aria-label="Cerrar" onclick="closeCarsModal()">
+                    <img src="../../img/icons/cancel-white.png" alt="">
+                </button>
+            </div>
+        
+            <div class="modal-body">
+                <div class="modal-tabs">
+                    <button class="modal-tab active" onclick="changeTab('library', this)">Biblioteca</button>
+                    <button class="modal-tab" onclick="changeTab('url', this)">URL</button>
+                </div>
+            
+                <!-- Biblioteca -->
+            
+                <div id="library-tab-content" class="modal-tab-content active">
+                    <div class="form-group">
+                        <label class="form-label">Marca</label>
+                        <select id="library-brand-select" class="form-input" onchange="onBrandChange()">
+                            <option value="">-- Selecciona --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Modelo</label>
+                        <select id="library-model-select" class="form-input" onchange="onModelChange()">
+                            <option value="">-- Selecciona --</option>
+                        </select>
+                    </div>
+
+                    <div class="modal-preview-label">Vista previa</div>
+                
+                    <div class="modal-preview" id="image-selection-preview">
+                        <span>Selecciona una imagen</span>
+                    </div>
+
+                    <div class="modal-thumbs-label">Imágenes disponibles</div>                
+                    <div class="modal-thumbs" id="image-thumbnail-list"></div>
+
+                    <input type="file" id="library-file-input" accept="image/*" style="display:none" onchange="prepareLibraryFile(event)">
+                </div>
+            
+                <!-- URL -->
+
+                <div id="url-tab-content" class="modal-tab-content">
+                    <div class="form-group">
+                        <label class="form-label">URL de la imagen</label>
+                        <input type="text" id="image-url-input" class="form-input" placeholder="https://...">
+                    </div>
+
+                    <div class="modal-preview" id="image-url-preview">
+                        <span>Vista previa</span>
+                    </div>
+                </div>
+
+                <!-- Gestión de marcas, modelos e imágenes -->
+                
+                <div id="library-management-panel" class="modal-tab-content">
+                    <div class="form-group">
+                        <label class="form-label">Marca</label>
+                            <select id="management-brand-select" class="form-input" onchange="onManagementBrandChange()"></select>
+                    </div>
+                
+                    <div class="form-group" id="new-brand-group" style="display:none;">
+                        <label class="form-label">Nueva marca</label>
+                            <input type="text" id="new-brand-input" class="form-input">
+                    </div>
+                
+                    <div class="form-group">
+                        <label class="form-label">Modelo</label>
+                            <select id="management-model-select" class="form-input" onchange="onManagementModelChange()"></select>
+                    </div>
+                
+                    <div class="form-group" id="new-model-group" style="display:none;">
+                        <label class="form-label">Nuevo modelo</label>
+                            <input type="text" id="new-model-input" class="form-input">
+                    </div>
+                
+                    <div class="form-group">
+                        <label class="form-label">Nombre</label>
+                            <input type="text" id="management-image-name" class="form-input">
+                    </div>
+                
+                    <div class="modal-preview" id="management-preview"></div>
+                </div>
+                
+                <!-- Acciones de imagen -->
+
+                    <div class="modal-footer">
+                        <button class="btn-cancel" onclick="" id="cancel-action-button">Cancelar</button>
+                        <button class="btn-action" onclick="" id="local-upload-button">Añadir archivo local</button>
+                        <button class="btn-primary" onclick="saveImageToLibrary()" id="primary-action-button">Usar imagen</button>
+                    </div>
+                </div>
+
+                <input type="file" id="library-file-input" accept="image/*" style="display:none">
+
+            </div>
+        </div>
+    </div>
+
+    <div class="document-title">
+        NOTA INFORMATIVA DE PRESUPUESTO Y REPARACIÓN
+    </div>  
+    
+    <div class="section">
+        <div class="section-header">INFORMACIÓN DEL CLIENTE Y VEHÍCULO</div>
+        <div class="info-grid">
+            <div class="info-item">
+                <div class="form-label">NOMBRE:</div>
+                <select class="info-value" id="sheet-client">
+                    <option value="{CLIENT_UUID}">{CLIENTE}</option>
+                </select>
+            </div>
+            <div class="info-item">
+                <div class="form-label">MATRÍCULA:</div>
+                <input type="text" class="info-value" id="sheet-license-plate" value="{MATRICULA}">
+            </div>
+            <div class="info-item">
+                <div class="form-label">FECHA:</div>
+                <input type="date" class="info-value" id="sheet-date" value="{FECHA}">
+            </div>
+            <div class="info-item">
+                <div class="form-label">MARCA:</div>
+                <select class="info-value" id="sheet-brand">
+                    <option value="{BRAND_UUID}">{MARCA}</option>
+                </select>
+            </div>
+            <div class="info-item">
+                <div class="form-label">MODELO:</div>
+                <select class="info-value" id="sheet-model" disabled>
+                    <option value="{MODEL_UUID}">{MODELO}</option>
+                </select>
+            </div>
+                <div class="info-item">
+                    <label class="form-label" for="sheet-mileage">KILOMETRAJE:</label>
+                    <div class="mileage-value">
+                        <input type="number" class="info-value mileage-input" id="sheet-mileage" min="0" step="1" placeholder="Introduce kilometraje" value="{KILOMETRAJE}">
+                        <select class="info-value mileage-unit" id="mileage-unit-select" aria-label="Unidad de kilometraje">
+                            <option value="km" {KM_SELECTED}>km</option>
+                            <option value="millas" {MILLAS_SELECTED}>millas</option>
+                        </select>
+                    </div>
+                </div>
+        </div>
+    </div>
+    
+    <div class="section">
+        <div class="section-header">DESCRIPCIÓN DE REPARACIONES O TRABAJOS A REALIZAR</div>
+            <div class="editor-toolbar">
+                <button type="button" class="toolbar-btn" onclick="document.execCommand('undo')">↶</button>
+                <button type="button" class="toolbar-btn" onclick="document.execCommand('redo')">↷</button>
+                
+                <div class="toolbar-separator"></div>
+
+                <button type="button" class="toolbar-btn" id="copy-format-button" onclick="handleFormatBrushClick()" title="Copiar formato">🖌</button>
+
+                <div class="toolbar-separator"></div>
+
+                <button type="button" id="bold-button" class="toolbar-btn" onclick="formatDoc('bold')"><strong>B</strong></button>
+                <button type="button" id="italic-button" class="toolbar-btn" onclick="formatDoc('italic')"><em>I</em></button>
+                <button type="button" id="underline-button" class="toolbar-btn" onclick="formatDoc('underline')"><u>U</u></button>
+
+                <div class="toolbar-separator"></div>
+
+                <button type="button" class="toolbar-btn" onclick="changeSelectedTextSize(-1)">A-</button>
+                <span id="fontSizeDisplay">14</span>
+                <button type="button" class="toolbar-btn" onclick="changeSelectedTextSize(1)">A+</button>
+
+                <div class="toolbar-separator"></div>
+
+                <button type="button" id="bullet-list-button" class="toolbar-btn" onclick="formatDoc('insertUnorderedList')">• Lista</button>
+                <button type="button" id="numbered-list-button" class="toolbar-btn" onclick="formatDoc('insertOrderedList')">1. Lista</button>
+            </div>
+        <div class="editable-box" contenteditable="true" id="repairs-editor">
+            <!-- Espacio para escribir las reparaciones realizadas -->
+        </div>
+    </div>
+    
+    <div class="section">
+        <div class="section-header">MATERIALES NECESARIOS</div>
+            <div class="editor-toolbar">
+                <button type="button" class="toolbar-btn" onclick="document.execCommand('undo')">↶</button>
+                <button type="button" class="toolbar-btn" onclick="document.execCommand('redo')">↷</button>
+
+                <div class="toolbar-separator"></div>
+
+                <button type="button" class="toolbar-btn" id="copy-format-button" onclick="handleFormatBrushClick()" title="Copiar formato">🖌</button>
+
+                <div class="toolbar-separator"></div>
+                
+                <button type="button" id="bold-button" class="toolbar-btn" onclick="formatDoc('bold')"><strong>B</strong></button>
+                <button type="button" id="italic-button" class="toolbar-btn" onclick="formatDoc('italic')"><em>I</em></button>
+                <button type="button" id="underline-button" class="toolbar-btn" onclick="formatDoc('underline')"><u>U</u></button>
+                
+                <div class="toolbar-separator"></div>
+
+                <button type="button" class="toolbar-btn" onclick="changeSelectedTextSize(-1)">A-</button>
+                <span id="fontSizeDisplay">14</span>
+                <button type="button" class="toolbar-btn" onclick="changeSelectedTextSize(1)">A+</button>
+                
+                <div class="toolbar-separator"></div>
+
+                <button type="button" id="bullet-list-button" class="toolbar-btn" onclick="formatDoc('insertUnorderedList')">• Lista</button>
+                <button type="button" id="numbered-list-button" class="toolbar-btn" onclick="formatDoc('insertOrderedList')">1. Lista</button>
+            </div>
+
+        <div class="editable-box" contenteditable="true" id="materials-editor">
+            <!-- Espacio para escribir los materiales utilizados -->
+        </div>
+    </div>
+    
+    <div class="pricing-section">
+        <div class="labor-cost-container" id="labor-section">
+            <strong>Mano de obra:</strong>
+            <input type="text" class="labor-cost-input" placeholder="Introduce importe">
+        </div>
+        
+        <div class="total-price">
+            TOTAL: 
+            <input type="text" class="total-price-input" value="{TOTAL}" placeholder="Introduce total" inputmode="decimal">
+        </div>
+    </div>
+
+    <hr class="divider">
+
+    <div class="form-actions">
+        <button class="toggle-labor-button" onclick="toggleLabor()" title="Mostrar/Ocultar mano de obra">Ocultar mano de obra</button>
+        <button class="btn-cancel" data-permission="sheet.clear" hidden onclick="clearForm()">Limpiar formulario</button>
+        <button class="btn-action" data-permission="sheet.pdf" hidden onclick="printSheet()">Imprimir</button>
+        <button class="btn-primary" onclick="clearTimeout(autoSaveTimer); saveSheet(true);">Guardar hoja</button>
+    </div>
+
+    <script src="../../assets/common/common.js"></script>
+    <script src="../../assets/common/system-bars.js"></script>
+    <script src="../../assets/common/data-selector.js"></script>
+    <script src="../../assets/common/api.js"></script>
+    <script src="../../assets/sheet/sheet.js"></script>
+    <script src="../../assets/sheet/collaboration.js"></script>
+    <script src="../../assets/sheet/editor.js"></script>
+    <script src="../../assets/sheet/save.js"></script>
+    <script src="../../assets/sheet/sheet-album.js"></script>
+</body>
+</html>

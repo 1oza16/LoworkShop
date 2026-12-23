@@ -1,12 +1,18 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from PyInstaller.utils.hooks import collect_data_files
+
 
 a = Analysis(
     ['loworkshop.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=collect_data_files("tzdata"),
     hiddenimports=[
+        "bcrypt",
+        "bcrypt._bcrypt",
+        "tzdata",
+        "tzdata.zoneinfo",
         "weasyprint",
         "weasyprint.text",
         "weasyprint.text.fonts",

@@ -1,11 +1,71 @@
-let resolverConfirmacion = null;
+let confirmationResolver = null;
 let spinner = null;
 
 function getPath() {
-    const ruta = window.location.pathname.toLowerCase();
-    if (ruta.includes("/stencil/") || ruta.includes("/notas/"))
+    const path = window.location.pathname.toLowerCase();
+    if (path.includes("/stencil/") || path.includes("/notas/"))
         return "../";
     return "";
+}
+
+function isMobileTouchDevice() {
+    const smallScreen = window.matchMedia("(max-width: 768px)").matches;
+    const hasTouch = navigator.maxTouchPoints > 0;
+
+    return smallScreen && hasTouch;
+}
+
+function isAndroidWebView() {
+    const userAgent = navigator.userAgent;
+    return /Android/i.test(userAgent) && /; wv\)/i.test(userAgent);
+}
+
+function bytesToBase64(bytes) {
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 1) {
+        binary += String.fromCharCode(bytes[index]);
+    }
+    return btoa(binary);
+}
+
+async function sendFileToNative(action, fileName, mimeType, fileData) {
+    const bytes = new Uint8Array(fileData);
+    const chunkSize = 1200;
+    const chunkCount = Math.ceil(bytes.length / chunkSize);
+    const transferId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    console.log(
+        "LOWORKSHOP_PDF:START:"
+        + JSON.stringify({
+            id: transferId,
+            action,
+            name: fileName,
+            mime: mimeType,
+            count: chunkCount
+        })
+    );
+
+    for (let index = 0; index < chunkCount; index += 1) {
+        const chunk = bytes.slice(index * chunkSize, (index + 1) * chunkSize);
+        console.log(
+            "LOWORKSHOP_PDF:CHUNK:"
+            + JSON.stringify({
+                id: transferId,
+                index,
+                data: bytesToBase64(chunk)
+            })
+        );
+    }
+
+    console.log(
+        "LOWORKSHOP_PDF:END:"
+        + JSON.stringify({ id: transferId })
+    );
+}
+
+async function sendPdfToNative(action, sheet) {
+    const pdfData = await API.getSheetPdf(sheet.uuid);
+    await sendFileToNative(action, getSheetFileName(sheet), "application/pdf", pdfData);
 }
 
 // Conversor a Base64
@@ -18,11 +78,11 @@ function fileToBase64(file) {
         reader.readAsDataURL(file);
         }
     );
-} // fileToBase64()
+}
 
 //#region Toast
 
-function crearToast(){
+function createToast(){
     if(document.getElementById("toast"))
         return;
     document.body.insertAdjacentHTML(
@@ -32,13 +92,13 @@ function crearToast(){
 }
 
 function toast(msg, error = false) {
-    crearToast();
+    createToast();
     const el = document.getElementById('toast');
     el.textContent = msg;
-    el.className = 'visible' + (error ? ' error' : '');
+    el.className = "visible" + (error ? " error" : "");
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.className = '', 3000);
-} // toast()
+    el._t = setTimeout(() => el.className = "", 3000);
+}
 
 //#endregion
 
@@ -55,25 +115,69 @@ function openModal(modalType) {
         const fileInputs = modal.querySelectorAll('input[type="file"]');
         fileInputs.forEach(input => input.value = '');
         
-        if (previewCover) {
-            previewCover.innerHTML = '<span>Selecciona una imagen</span>';
+        const preview = modal.querySelector(".modal-preview");
+        if (preview) {
+            preview.innerHTML = '<span>Selecciona una imagen</span>';
         }
     }
-} // openModal()
+}
 
 function closeModal(modalType) {
     const modal = document.querySelector(`#overlay-${modalType}`);
     if (modal) {
         modal.classList.remove('visible');
     }
-} // closeModal()
+}
+
+async function sharePdf(sheet) {
+    if (!sheet) {
+        return;
+    }
+
+    const pdfName = getSheetFileName(sheet);
+    const title = getSheetTitle(sheet);
+
+    try {
+        if (isAndroidWebView()) {
+            await sendPdfToNative("share", sheet);
+            return;
+        }
+
+        const pdfBuffer = await API.getSheetPdf(sheet.uuid);
+        const file = new File(
+            [pdfBuffer],
+            pdfName,
+            { type: "application/pdf" }
+        );
+        const shareData = {
+            title,
+            text: `PDF de la hoja ${title}`,
+            files: [file]
+        };
+
+        if (
+            navigator.share
+            && (!navigator.canShare || navigator.canShare(shareData))
+        ) {
+            await navigator.share(shareData);
+            return;
+        }
+
+        toast("Este entorno no permite compartir archivos PDF.", true);
+    } catch (error) {
+        if (error.name !== "AbortError") {
+            console.error("Error compartiendo el PDF:", error);
+            toast("No se pudo compartir el PDF.", true);
+        }
+    }
+}
 
 // Cerrar modal al presionar .btn-cancel o su overlay
 document.addEventListener('click', (e) => {
     const modal = e.target.closest('.modal-overlay');
     if (modal) {
         // Si clickeaste en el overlay (fondo) o en botón cancelar
-        if (e.target === modal || e.target.closest('.btn-cancel')) {
+        if (e.target === modal || e.target.closest('.btn-cancel, .modal-close')) {
             const modalType = modal.id.replace('overlay-', '');
             closeModal(modalType);
         }
@@ -82,9 +186,9 @@ document.addEventListener('click', (e) => {
 
 //#endregion
 
-//#region Panel de confirmacion 
+//#region Confirmation panel
 
-function crearConfirmDialog() {
+function createConfirmDialog() {
     if (document.getElementById("confirmOverlay"))
         return;
 
@@ -97,10 +201,13 @@ function crearConfirmDialog() {
     <div class="modal-box confirm-box">
 
         <div class="modal-header">
-            <div class="marco-icono">
+            <div class="icon-frame">
                 <img id="confirmIcon" src="${path}img/favicon.ico" class="icon">
             </div>
             <h3 id="confirmTitle">Confirmar acción</h3>
+            <button class="modal-close" id="confirmClose" type="button" aria-label="Cerrar">
+                <img src="${path}img/icons/cancel-white.png" alt="">
+            </button>
         </div>
 
         <div class="modal-body">
@@ -117,49 +224,126 @@ function crearConfirmDialog() {
 `
     );
 
-    inicializarConfirmDialog();
+    initializeConfirmDialog();
 
 }
 
-function confirmar(titulo, mensaje) {
-    crearConfirmDialog();
+function showConfirmation(title, message) {
+    createConfirmDialog();
 
     return new Promise(resolve => {
-        resolverConfirmacion = resolve;
-        document.getElementById("confirmTitle").textContent = titulo;
-        document.getElementById("confirmMessage").textContent = mensaje;
+        confirmationResolver = resolve;
+        document.getElementById("confirmTitle").textContent = title;
+        document.getElementById("confirmMessage").textContent = message;
         document.getElementById("confirmOverlay").classList.add("visible");
     });
-} // confirmar()
+}
 
-function cerrarConfirmacion(resultado) {
+function closeConfirmation(result) {
     document.getElementById("confirmOverlay").classList.remove("visible");
 
-    if (resolverConfirmacion) {
-        resolverConfirmacion?.(resultado);
-        resolverConfirmacion = null;
+    if (confirmationResolver) {
+        confirmationResolver?.(result);
+        confirmationResolver = null;
     }
 }
 
-// Inicializacion de eventos del panel de confirmacion
-function inicializarConfirmDialog() {
+// Inicialización de eventos del panel de confirmación
+function initializeConfirmDialog() {
     document.getElementById("confirmYes").addEventListener("click",()=>{
-        cerrarConfirmacion(true);
+        closeConfirmation(true);
     });
 
     document.getElementById("confirmNo").addEventListener("click",()=>{
-        cerrarConfirmacion(false);
+        closeConfirmation(false);
+    });
+
+    document.getElementById("confirmClose").addEventListener("click",()=>{
+        closeConfirmation(false);
     });
 
     document.getElementById("confirmOverlay").addEventListener("click",(e)=>{
         if (e.target.id === "confirmOverlay")
-            cerrarConfirmacion(false);
+            closeConfirmation(false);
     });
 }
 
 //#endregion
 
-//#region Spinner de carga
+//#region Choice dialog
+
+let choiceResolver = null;
+
+// Diálogo con varias opciones. Resuelve con el value elegido o null si se cierra
+function showChoiceDialog(title, message, choices) {
+    createChoiceDialog();
+
+    return new Promise(resolve => {
+        choiceResolver = resolve;
+        document.getElementById("choiceTitle").textContent = title;
+        document.getElementById("choiceMessage").textContent = message;
+        document.getElementById("choiceActions").replaceChildren(
+            ...choices.map(choice => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.textContent = choice.label;
+                button.className = choice.primary ? "btn-primary" : "btn-cancel";
+                button.addEventListener("click", () => closeChoiceDialog(choice.value));
+                return button;
+            })
+        );
+        document.getElementById("choiceOverlay").classList.add("visible");
+    });
+}
+
+function createChoiceDialog() {
+    if (document.getElementById("choiceOverlay"))
+        return;
+
+    document.body.insertAdjacentHTML(
+        "beforeend",
+        `
+<div class="modal-overlay" id="choiceOverlay">
+    <div class="modal-box confirm-box">
+
+        <div class="modal-header">
+            <div class="icon-frame">
+                <img src="${getPath()}img/favicon.ico" class="icon" alt="">
+            </div>
+            <h3 id="choiceTitle"></h3>
+            <button class="modal-close" id="choiceClose" type="button" aria-label="Cerrar">
+                <img src="${getPath()}img/icons/cancel-white.png" alt="">
+            </button>
+        </div>
+
+        <div class="modal-body">
+            <p id="choiceMessage"></p>
+            <div class="modal-footer" id="choiceActions"></div>
+        </div>
+
+    </div>
+</div>
+`
+    );
+
+    document.getElementById("choiceClose").addEventListener("click", () => closeChoiceDialog(null));
+    document.getElementById("choiceOverlay").addEventListener("click", (e) => {
+        if (e.target.id === "choiceOverlay")
+            closeChoiceDialog(null);
+    });
+}
+
+function closeChoiceDialog(value) {
+    document.getElementById("choiceOverlay").classList.remove("visible");
+
+    const resolve = choiceResolver;
+    choiceResolver = null;
+    resolve?.(value);
+}
+
+//#endregion
+
+//#region Spinner
 
 function createSpinner(inMainContent = false) {
     if (spinner)
@@ -184,13 +368,13 @@ function openSpinner(inMainContent = false) {
     if (document.querySelector(".spinner-overlay"))
         return;
 
-    const contenedor = inMainContent
+    const container = inMainContent
         ? document.getElementById("mainContent")
         : null;
 
-    const destino = contenedor || document.body;
+    const destination = container || document.body;
 
-    destino.appendChild(createSpinner(Boolean(contenedor)));
+    destination.appendChild(createSpinner(Boolean(container)));
 }
 
 function closeSpinner() {
@@ -202,7 +386,7 @@ function closeSpinner() {
 
 //#region Dropdown Menu
 
-function iniciateDropdowns() {
+function initializeDropdowns() {
     document.addEventListener("click", (e) => {
         const btnOptions = e.target.closest(".btn-options");
         
@@ -302,9 +486,9 @@ function iniciateDropdowns() {
 
 // Inicializar dropdowns cuando el DOM esté listo
 if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", iniciateDropdowns);
+    document.addEventListener("DOMContentLoaded", initializeDropdowns);
 } else {
-    iniciateDropdowns();
+    initializeDropdowns();
 }
 
 //#endregion
@@ -351,65 +535,85 @@ function getImageExtensionFromUrl(url) {
 
 //#endregion
 
-//#region Helpers Sheets
-function setSheetSelectOptions(select, records, valueKey, labelKey, label) {
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = `-- Seleccionar ${label} --`;
-    select.replaceChildren(placeholder);
+//#region Helpers
+function renderPresenceAvatars(container, users = []) {
+    container.replaceChildren(...users.map(createPresenceAvatar));
+    container.hidden = users.length === 0;
+}
 
-    [...records]
+function createPresenceAvatar(user) {
+    const avatar = document.createElement("span");
+    avatar.className = "presence-avatar";
+    avatar.title = user.name;
+
+    const image = document.createElement("img");
+    image.src = user.profile_photo || "/img/icons/user.png";
+    image.alt = user.name;
+    avatar.append(image);
+
+    return avatar;
+}
+
+function setSheetSelectOptions(select, records, valueKey, labelKey, label) {
+    const sortedRecords = [...records]
         .sort((first, second) =>
             String(first[labelKey]).localeCompare(
                 String(second[labelKey]),
                 "es",
                 { sensitivity: "base" }
             )
-        )
-        .forEach(record => {
-            const option = document.createElement("option");
-            option.value = record[valueKey];
-            option.textContent = record[labelKey];
-            select.appendChild(option);
-        });
+        );
+    setDataSelectorOptions(select, sortedRecords, {
+        valueKey,
+        labelKey,
+        placeholder: `Seleccionar ${label}`,
+        title: `Seleccionar ${label}`
+    });
 }
 
 function setSheetModelOptions(select, models, brandUuid, selectedModelUuid = "") {
     const availableModels = models.filter(
-        record => record.marca_uuid === brandUuid
+        record => record.brand_uuid === brandUuid
     );
-    setSheetSelectOptions(select, availableModels, "uuid", "nombre", "modelo");
+    setSheetSelectOptions(select, availableModels, "uuid", "name", "modelo");
     select.disabled = !brandUuid;
-    select.value = selectedModelUuid;
+    setDataSelectorValue(select, selectedModelUuid);
 }
-
-async function updateSheetMetadataWithConfirmation(name, headerData, onCancel) {
-    try {
-        return await API.updateSheetMetadata(name, headerData);
-    } catch (error) {
-        if (!error.conflict) {
-            throw error;
-        }
-
-        const overwrite = await confirmar(
-            "Sobrescribir hoja",
-            `La hoja "${error.newName}" ya existe. ¿Deseas reemplazarla?`
-        );
-        if (!overwrite) {
-            onCancel?.();
-            return null;
-        }
-
-        return API.updateSheetMetadata(name, headerData, true);
-    }
-}
-
-//#endregion
-
-//#region Capitalize
 
 function capitalize(text) {
     return text.charAt(0).toUpperCase() + text.slice(1);
-} // capitalize()
+}
+
+function getSheetNameParts(sheet) {
+    return {
+        client: sheet.client_name || "",
+        plate: sheet.plate || "",
+        brand: sheet.brand_name || "",
+        model: sheet.model_name || "",
+        date: sheet.date || ""
+    };
+}
+
+function formatSheetDate(isoDate) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : isoDate;
+}
+
+function getSheetTitle(sheet) {
+    const { client, brand, model, date } = getSheetNameParts(sheet);
+    const brandModel = [brand, model].filter(Boolean).join(" ");
+    return [client, brandModel, formatSheetDate(date)]
+        .filter(Boolean)
+        .join(" - ") || "Hoja";
+}
+
+function getSheetFileName(sheet) {
+    const { client, plate, model, date } = getSheetNameParts(sheet);
+    const base = [client, plate, model, date]
+        .map(value => value.trim().replace(/[<>:"/\\|?*]/g, "").toUpperCase())
+        .filter(Boolean)
+        .join("_");
+    return `${base || "HOJA"}.pdf`;
+}
 
 //#endregion

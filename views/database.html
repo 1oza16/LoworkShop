@@ -1,12 +1,12 @@
 <div class="section-header" id="database-header">TABLAS</div>
 <div class="section-box album">
-    <div class="buscador-wrap">
+    <div class="search-wrapper">
         <img src="img/icons/tracker.png" alt="Buscar" class="icon">
-        <input type="text" id="buscador" placeholder="Buscar por nombre de tabla">
+        <input type="text" id="search-input" placeholder="Buscar por nombre de tabla">
     </div>
 </div>
 
-<div class="indicator-container">
+<div class="indicator-container database-indicator-bar">
     <div class="nav-controls">
         <button id="back" class="arrow-btn" title="Atrás" type="button">
             <img src="../img/icons/back-arrow.png" class="icon" alt="Atrás">
@@ -20,7 +20,7 @@
     </div>
     <div class="indicator"></div>
 
-    <button class="btn-hoja btn-new" id="new-item" type="button" hidden>
+    <button class="sheet-button btn-new database-create-record" id="new-item" type="button" hidden>
         <img src="../img/icons/more.png" alt="Nuevo" class="icon">
         <span>Nueva tabla</span>
     </button>
@@ -31,10 +31,13 @@
 <div class="modal-overlay" id="overlay-database-record">
     <div class="modal-box database-modal">
         <div class="modal-header">
-            <div class="marco-icono">
+            <div class="icon-frame">
                 <img src="../img/favicon.ico" alt="LoworkShop" width="30">
             </div>
             <h3 id="database-record-title">REGISTRO</h3>
+            <button class="modal-close" type="button" aria-label="Cerrar">
+                <img src="../img/icons/cancel-white.png" alt="">
+            </button>
         </div>
 
         <div class="modal-body">

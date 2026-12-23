@@ -1,52 +1,176 @@
 <section class="calendar-content">
     <div class="section-header">CALENDARIO</div>
     <div class="section-box calendar-section-box">
-        <div id="calendar-view" class="calendar-view" aria-label="Calendario de citas del taller"></div>
+        <div id="calendar-view" class="calendar-view" aria-label="Calendario de eventos del taller"></div>
     </div>
 </section>
 
-<!-- Modal event details -->
-<div class="modal-overlay" id="overlay-calendar-event">
-    <div class="modal-box calendar-event-modal">
+<div class="modal-overlay" id="overlay-calendar-day-events">
+    <div class="modal-box calendar-day-events-modal">
         <div class="modal-header">
-            <div class="marco-icono">
+            <div class="icon-frame">
                 <img src="img/favicon.ico" alt="isologo" width="30px">
             </div>
-
-            <h3 id="calendar-event-title"></h3>
+            <h3 id="calendar-day-events-heading">Eventos del día</h3>
+            <button class="modal-close" type="button" aria-label="Cerrar">
+                <img src="img/icons/cancel-white.png" alt="">
+            </button>
         </div>
 
         <div class="modal-body">
-            <div class="calendar-event-fields">
-                <div class="campo-grupo">
-                    <div class="campo-label">Tipo de actividad</div>
-                    <div class="campo-input" id="calendar-event-type"></div>
-                </div>
-                <div class="campo-grupo">
-                    <div class="campo-label">Fecha y hora</div>
-                    <div class="campo-input" id="calendar-event-date"></div>
-                </div>
-                <div class="campo-grupo">
-                    <div class="campo-label">Cliente</div>
-                    <div class="campo-input" id="calendar-event-client"></div>
-                </div>
-                <div class="campo-grupo">
-                    <div class="campo-label">Vehículo</div>
-                    <div class="campo-input" id="calendar-event-vehicle"></div>
-                </div>
-                <div class="campo-grupo">
-                    <div class="campo-label">Notas</div>
-                    <div class="campo-input" id="calendar-event-description"></div>
-                </div>
-                <div class="campo-grupo">
-                    <div class="campo-label">Creada por</div>
-                    <div class="campo-input" id="calendar-event-owner">Añadir el usuario que la creo</div>
-                </div>
-            </div>
+            <div
+                class="calendar-day-events-list"
+                id="calendar-day-events-list"
+                aria-label="Eventos del día"
+            ></div>
 
             <div class="modal-footer">
                 <button class="btn-cancel" type="button">Cerrar</button>
             </div>
         </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="overlay-calendar-event-details">
+    <div class="modal-box calendar-event-details-modal">
+        <div class="modal-header">
+            <div class="icon-frame">
+                <img src="img/favicon.ico" alt="isologo" width="30px">
+            </div>
+            <h3 id="calendar-event-details-heading">Detalles del evento</h3>
+            <button class="modal-close" type="button" aria-label="Cerrar">
+                <img src="img/icons/cancel-white.png" alt="">
+            </button>
+        </div>
+
+        <div class="modal-body">
+            <dl class="calendar-event-details-list">
+                <div class="calendar-event-details-row">
+                    <dt>Título</dt>
+                    <dd id="calendar-event-details-title"></dd>
+                </div>
+                <div class="calendar-event-details-row">
+                    <dt>Tipo</dt>
+                    <dd id="calendar-event-details-type"></dd>
+                </div>
+                <div class="calendar-event-details-row">
+                    <dt>Duración</dt>
+                    <dd id="calendar-event-details-duration"></dd>
+                </div>
+                <div
+                    class="calendar-event-details-row"
+                    id="calendar-event-details-workers-row"
+                >
+                    <dt>Trabajadores asignados</dt>
+                    <dd id="calendar-event-details-workers"></dd>
+                </div>
+                <div class="calendar-event-details-row">
+                    <dt>Ficha vinculada</dt>
+                    <dd>
+                        <div class="calendar-event-details-sheet-control">
+                            <span id="calendar-event-details-sheet"></span>
+                            <button
+                                class="sheet-button"
+                                id="calendar-event-details-open-sheet"
+                                type="button"
+                                disabled
+                            >Abrir ficha</button>
+                        </div>
+                    </dd>
+                </div>
+                <div class="calendar-event-details-row">
+                    <dt>Descripción</dt>
+                    <dd
+                        class="calendar-event-details-description"
+                        id="calendar-event-details-description"
+                    ></dd>
+                </div>
+            </dl>
+
+            <div class="modal-footer">
+                <button
+                    class="btn-cancel"
+                    id="calendar-event-details-close"
+                    type="button"
+                >Cerrar</button>
+                <button
+                    class="btn-primary"
+                    id="calendar-event-details-edit"
+                    type="button"
+                    hidden
+                >Editar evento</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="overlay-calendar-event">
+    <div class="modal-box calendar-event-modal">
+        <div class="modal-header">
+            <div class="icon-frame">
+                <img src="img/favicon.ico" alt="isologo" width="30px">
+            </div>
+            <h3 id="calendar-event-heading">Evento</h3>
+            <button class="modal-close" type="button" aria-label="Cerrar">
+                <img src="img/icons/cancel-white.png" alt="">
+            </button>
+        </div>
+
+        <form class="modal-body" id="calendar-event-form">
+            <div class="calendar-event-fields">
+                <div class="form-group">
+                    <label class="form-label" for="calendar-event-title">Título</label>
+                    <input class="form-input" id="calendar-event-title" type="text" maxlength="200" required>
+                </div>
+                <div class="form-group" id="calendar-event-type-group">
+                    <label class="form-label" for="calendar-event-type">Tipo</label>
+                    <select class="form-input" id="calendar-event-type" required>
+                        <option value="global">Global</option>
+                        <option value="shared">Personalizado</option>
+                        <option value="private">Privado</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="calendar-event-start">Inicio</label>
+                    <input class="form-input" id="calendar-event-start" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="calendar-event-end">Fin</label>
+                    <input class="form-input" id="calendar-event-end" required>
+                </div>
+                <label class="calendar-event-all-day" for="calendar-event-all-day">
+                    <input id="calendar-event-all-day" type="checkbox">
+                    Todo el día
+                </label>
+                <div class="form-group" id="calendar-event-workers-group">
+                    <label class="form-label" for="calendar-event-workers">Trabajadores asignados</label>
+                    <select class="form-input" id="calendar-event-workers" multiple size="4"></select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="calendar-event-sheet">Ficha vinculada</label>
+                    <div class="calendar-event-sheet-control">
+                        <select class="form-input" id="calendar-event-sheet">
+                            <option value="">Sin ficha vinculada</option>
+                        </select>
+                        <button
+                            class="sheet-button"
+                            id="calendar-event-open-sheet"
+                            type="button"
+                            disabled
+                        >Abrir ficha</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="calendar-event-description">Descripción</label>
+                    <textarea class="form-input" id="calendar-event-description" rows="3" maxlength="5000"></textarea>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn-cancel" type="button">Cerrar</button>
+                <button class="btn-primary" id="calendar-event-delete" type="button" hidden>Eliminar</button>
+                <button class="btn-primary" id="calendar-event-save" type="submit">Guardar</button>
+            </div>
+        </form>
     </div>
 </div>

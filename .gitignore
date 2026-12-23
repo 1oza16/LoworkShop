@@ -6,13 +6,9 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
-build/
-dist/
-Create ZIP.bat
-/notas/*.html
-/pdf/
-/fotos_coches/
+*.egg-info/
 .gradle/
+.dart_tool/
 local.properties
 key.properties
 *.apk
@@ -33,5 +29,18 @@ key.properties
 Thumbs.db
 Desktop.ini
 .vscode/
+build/
+dist/
+/loworkshop.exe
+Create ZIP.bat
+/sheets/html/*.html
+/sheets/pdf/
+/storage/album/
+/storage/profiles/
+/database/loworkshop.db
+database/update_bbdd.py
+database/create_bbdd.py
+img/lucide-icons-1.96.0
+tests/
 AGENTS.md
 MEMORY.md

@@ -5,8 +5,8 @@ body {
     padding: 0;
     height: 100vh;
     font-family: 'Calibri', 'Arial', sans-serif;
-    background: var(--gris-bg);
-    color: var(--texto);
+    background: var(--gray-background);
+    color: var(--text-color);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -14,16 +14,16 @@ body {
 
 /* Header */
 
-.header-titulo h1 {
-    color: var(--azul);
+.header-title h1 {
+    color: var(--blue);
     font-size: 22px;
     font-weight: bold;
     margin: 0;
     text-align: right;
 }
 
-.header-titulo p {
-    color: var(--azul);
+.header-title p {
+    color: var(--blue);
     font-size: 13px;
     margin-top: 3px;
     text-align: right;
@@ -31,8 +31,8 @@ body {
 
 /* Barra de estado */
 
-.barra-estado {
-    background: var(--azul);
+.status-bar {
+    background: var(--blue);
     color: white;
     padding: 8px 30px 8px 8px;
     display: flex;
@@ -41,30 +41,65 @@ body {
     font-size: 16px;
 }
 
-#texto-estado {
+#status-heading {
     margin: 0;
 }
 
-.estado-texto {
+.status-text {
     display: flex;
     align-items: center;
-    /* gap: 8px; */
 }
 
-.usuario {
+.user-account {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-.usuario .icon {
+.user-account .icon {
     width: 20px;
     height: 20px;
 }
 
-.btn-carpeta {
+.user-account .profile-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.user-account .btn-options {
+    width: auto;
+    max-width: min(40vw, 240px);
+    height: auto;
+    gap: 8px;
+    padding: 4px 8px;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+}
+
+.user-account .btn-options:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.user-account #current-user {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.user-account .user-menu-caret {
+    font-size: 12px;
+}
+
+.user-account .dropdown-menu {
+    min-width: 150px;
+}
+
+.folder-button {
     background: white;
-    color: var(--azul);
+    color: var(--blue);
     border: none;
     padding: 5px 16px;
     font-family: 'Calibri', 'Arial', sans-serif;
@@ -75,14 +110,14 @@ body {
     transition: background 0.2s, color 0.2s;
 }
 
-.btn-carpeta:hover { background: var(--verde); color: white; }
+.folder-button:hover { background: var(--green); color: white; }
 
 /* Menu lateral */
 
 .menu-toggle {
     background: none;
     border: none;
-    color: var(--blanco);
+    color: var(--white);
     font-size: 22px;
     cursor: pointer;
     margin-right: 14px;
@@ -107,11 +142,11 @@ body {
 #sidebar {
     width: 190px;
     flex: 0 0 220px;
-    background: var(--azul);
-    color: var(--blanco);
+    background: var(--blue);
+    color: var(--white);
     display: flex;
     flex-direction: column;
-    transition: width .2s ease;
+    transition: flex-basis .25s ease, width .25s ease;
 }
 
 #sidebar button .icon {
@@ -131,13 +166,21 @@ body {
 }
 
 #sidebar.collapsed button span {
-    display: none;
+    opacity: 0;
+    max-width: 0;
+}
+
+#sidebar button span {
+    overflow: hidden;
+    white-space: nowrap;
+    max-width: 200px;
+    transition: opacity .15s ease, max-width .25s ease;
 }
 
 #sidebar button {
     background: none;
     border: none;
-    color: var(--blanco);
+    color: var(--white);
     text-align: left;
     padding: 14px 18px;
     cursor: pointer;
@@ -158,17 +201,36 @@ body {
     gap: 0;
 }
 
+.sidebar-header {
+    display: none;
+}
+
+.sidebar-views {
+    display: flex;
+    flex-direction: column;
+}
+
+#sidebar .sidebar-close {
+    padding: 6px;
+    margin-left: auto;
+}
+
+#sidebar .sidebar-close .icon {
+    width: 16px;
+}
+
 #sidebar button.active {
-    background: var(--azul-osc);
-    color: var(--blanco);
+    background: var(--blue-dark);
+    color: var(--white);
     font-weight: bold;
-    border-left: 4px solid var(--rojo);
+    border-left: 4px solid var(--red);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 /* Contenido principal */
 
 main {
+    box-sizing: border-box;
     width: 100%;
     min-width: 0;
     padding: 36px clamp(18px, 4vw, 64px) 40px;
@@ -181,11 +243,11 @@ main {
         max-width: 220px;
     }
 
-    .header-titulo h1 {
+    .header-title h1 {
         font-size: 20px;
     }
 
-    .barra-estado {
+    .status-bar {
         padding-right: 16px;
     }
 
@@ -213,15 +275,15 @@ main {
         max-width: min(160px, 42vw);
     }
 
-    .header-titulo h1 {
+    .header-title h1 {
         font-size: 18px;
     }
 
-    .header-titulo p {
+    .header-title p {
         display: none;
     }
 
-    .barra-estado {
+    .status-bar {
         padding: 6px 12px;
         font-size: 14px;
     }
@@ -244,10 +306,82 @@ main {
         flex-basis: auto;
         max-width: none;
         overflow-y: auto;
+        transform: translateX(0);
+        visibility: visible;
+        transition: transform .3s ease, visibility .3s;
     }
 
     #sidebar.collapsed {
-        display: none;
+        width: 100%;
+        flex-basis: auto;
+        transform: translateX(-100%);
+        visibility: hidden;
+    }
+
+    #sidebar.collapsed button {
+        justify-content: flex-start;
+        text-align: left;
+        padding: 14px 18px;
+        gap: 15px;
+    }
+
+    #sidebar.collapsed button span {
+        opacity: 1;
+        max-width: none;
+    }
+
+    .sidebar-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+    }
+
+    #sidebar .sidebar-user {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        padding: 0;
+        background: none;
+        border: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    #sidebar .sidebar-user:hover {
+        background: none;
+    }
+
+    .sidebar-user-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        object-fit: cover;
+        flex-shrink: 0;
+    }
+
+    .sidebar-user-info {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    .sidebar-user-name {
+        font-size: 15px;
+        font-weight: bold;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .sidebar-user-role {
+        font-size: 12px;
+        opacity: 0.8;
     }
 
     main {

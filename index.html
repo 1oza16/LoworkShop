@@ -7,66 +7,90 @@
     <link rel="stylesheet" href="assets/common/variables.css">
     <link rel="stylesheet" href="assets/common/common.css">
     <link rel="stylesheet" href="assets/index/index.css">
-    <link rel="stylesheet" href="assets/index/home.css">
-    <link rel="stylesheet" href="assets/index/sheets.css">
-    <link rel="stylesheet" href="assets/index/album.css">
-    <link rel="stylesheet" href="assets/index/statistics.css">
-    <link rel="stylesheet" href="assets/index/database.css">
-    <link rel="stylesheet" href="assets/index/calendar.css">
+    <link rel="stylesheet" href="assets/index/home/home.css">
+    <link rel="stylesheet" href="assets/index/sheets/sheets.css">
+    <link rel="stylesheet" href="assets/index/album/album.css">
+    <link rel="stylesheet" href="assets/index/statistics/statistics.css">
+    <link rel="stylesheet" href="assets/index/database/database.css">
+    <link rel="stylesheet" href="assets/index/calendar/calendar.css">
+    <link rel="stylesheet" href="assets/index/settings/settings.css">
+    <link rel="stylesheet" href="assets/index/viewer/viewer.css">
     <title>LoworkShop - Panel Principal</title>
 </head>
 <body>
 
     <div class="header">
         <img src="img/isologo.png" alt="Lozano Workshop" class="logo" onclick="changeView('home')">
-        <div class="header-titulo">
+        <div class="header-title">
             <h1>LoworkShop</h1>
         </div>
     </div>
 
-    <div class="barra-estado">
-        <div class="estado-texto">
-            <button id="btnMenu" class="menu-toggle" onclick="toggleSidebar()">
+    <div class="status-bar">
+        <div class="status-text">
+            <button id="menu-toggle-button" class="menu-toggle" onclick="toggleSidebar()">
                 <img src="img/icons/menu.png" alt="panel_principal" class="icon">
             </button>
-            <h3 id="texto-estado">Pestaña sin seleccionar</h3>
+            <h3 id="status-heading">Pestaña sin seleccionar</h3>
         </div>
-        <div class="usuario">
-            <img src="img/icons/user.png" alt="" class="icon">
-            <span>Usuario</span>
+        <div class="user-account">
+            <div class="dropdown-menu-container">
+                <button class="btn-options" id="user-menu-toggle" type="button" aria-haspopup="true" aria-controls="user-menu">
+                    <img src="img/icons/user.png" alt="" class="icon profile-avatar" id="current-user-avatar">
+                    <span id="current-user">Usuario</span>
+                    <span class="user-menu-caret" aria-hidden="true">▾</span>
+                </button>
+                <div class="dropdown-menu" id="user-menu">
+                    <button class="dropdown-item" id="logout" type="button" data-action="logout">Cerrar sesión</button>
+                </div>
+            </div>
         </div>
     </div>
 
     <div class="app-container">
         <aside id="sidebar">
-            <button onclick="changeView('home')" id="home">
-                <img src="img/icons/home.png" alt="panel_principal" class="icon">
-                <span>Inicio</span>
-            </button>
-            <button onclick="changeView('sheets')" id="sheets">
-                <img src="img/icons/sheets.png" alt="panel_principal" class="icon">
-                <span>Hojas</span>
-            </button>
-            <button onclick="changeView('album')" id="album">
-                <img src="img/icons/album.png" alt="panel_principal" class="icon">
-                <span>Álbum</span>
-            </button>
-            <button onclick="changeView('calendar')" id="calendar">
-                <img src="img/icons/calendar.png" alt="panel_principal" class="icon">
-                <span>Calendario</span>
-            </button>
-            <button onclick="changeView('statistics')" id="statistics">
-                <img src="img/icons/statistics.png" alt="panel_principal" class="icon">
-                <span>Estadísticas</span>
-            </button>
-            <button onclick="changeView('database')" id="database">
-                <img src="img/icons/database.png" alt="panel_principal" class="icon">
-                <span>Base de Datos</span>
-            </button>
-            <button onclick="changeView('settings')" id="settings">
-                <img src="img/icons/settings.png" alt="panel_principal" class="icon">
-                <span>Configuración</span>
-            </button>
+            <div class="sidebar-header">
+                <button id="sidebar-user" class="sidebar-user" type="button" onclick="changeView('settings')" aria-label="Ir a configuración">
+                    <img id="sidebar-user-avatar" class="sidebar-user-avatar" src="img/icons/user.png" alt="">
+                    <div class="sidebar-user-info">
+                        <span id="sidebar-user-name" class="sidebar-user-name">Usuario</span>
+                        <span id="sidebar-user-role" class="sidebar-user-role"></span>
+                    </div>
+                </button>
+                <button id="sidebar-close" class="sidebar-close" type="button" onclick="closeSidebar()" aria-label="Cerrar menú">
+                    <img src="img/icons/cancel-white.png" alt="" class="icon">
+                </button>
+            </div>
+            <div class="sidebar-views">
+                <button onclick="changeView('home')" id="home">
+                    <img src="img/icons/home.png" alt="panel_principal" class="icon">
+                    <span>Inicio</span>
+                </button>
+                <button onclick="changeView('sheets')" id="sheets">
+                    <img src="img/icons/sheets.png" alt="panel_principal" class="icon">
+                    <span>Hojas</span>
+                </button>
+                <button onclick="changeView('album')" id="album">
+                    <img src="img/icons/album.png" alt="panel_principal" class="icon">
+                    <span>Álbum</span>
+                </button>
+                <button onclick="changeView('calendar')" id="calendar">
+                    <img src="img/icons/calendar.png" alt="panel_principal" class="icon">
+                    <span>Calendario</span>
+                </button>
+                <button onclick="changeView('statistics')" id="statistics">
+                    <img src="img/icons/statistics.png" alt="panel_principal" class="icon">
+                    <span>Estadísticas</span>
+                </button>
+                <button onclick="changeView('database')" id="database">
+                    <img src="img/icons/database.png" alt="panel_principal" class="icon">
+                    <span>Base de Datos</span>
+                </button>
+                <button onclick="changeView('settings')" id="settings">
+                    <img src="img/icons/settings.png" alt="panel_principal" class="icon">
+                    <span>Configuración</span>
+                </button>
+            </div>
         </aside>
 
         <main id="mainContent">
@@ -74,18 +98,117 @@
     </div>
 </div>
 
+<div class="pdf-preview" id="pdfPreview" hidden aria-hidden="true">
+    <section
+        class="pdf-preview-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pdfPreviewTitle"
+        tabindex="-1"
+    >
+        <header class="pdf-preview-toolbar">
+            <div class="pdf-preview-heading">
+                <div class="icon-frame">
+                    <img src="img/favicon.ico" alt="isologo" width="30px">
+                </div>
+                <h2 id="pdfPreviewTitle">VISTA PREVIA PDF</h2>
+            </div>
+            <button id="pdfPreviewClose" class="modal-close" type="button" aria-label="Cerrar">
+                <img src="img/icons/cancel-white.png" alt="">
+            </button>
+        </header>
+        <div class="pdf-preview-content">
+            <aside
+                id="pdfPreviewThumbnails"
+                class="pdf-preview-thumbnails"
+                aria-label="Miniaturas de páginas"
+                hidden
+            >
+                <h3>Páginas</h3>
+                <div id="pdfPreviewThumbnailList" class="pdf-preview-thumbnail-list"></div>
+            </aside>
+            <div
+                id="pdfPreviewMessage"
+                class="pdf-preview-message"
+                role="status"
+                aria-live="polite"
+            >Selecciona un PDF para previsualizarlo.</div>
+            <div id="pdfPreviewViewport" class="pdf-preview-viewport" hidden>
+                <div id="pdfPreviewPageContainer" class="pdf-preview-page"></div>
+                <div id="pdfPreviewFloatingActions" class="pdf-preview-floating-actions">
+                    <div class="pdf-preview-floating-group">
+                        <button id="pdfPreviewDownload" class="icon-frame pdf-preview-floating-button" type="button" title="Descargar PDF" aria-label="Descargar PDF" disabled>
+                            <img class="icon" src="img/icons/download.png" alt="" aria-hidden="true">
+                        </button>
+                        <button id="pdfPreviewShare" class="icon-frame pdf-preview-floating-button" type="button" title="Compartir PDF" aria-label="Compartir PDF" disabled>
+                            <img class="icon" src="img/icons/share.png" alt="" aria-hidden="true">
+                        </button>
+                        <button id="pdfPreviewPrint" class="icon-frame pdf-preview-floating-button" type="button" title="Imprimir PDF" aria-label="Imprimir PDF" disabled>
+                            <img class="icon" src="img/icons/print.png" alt="" aria-hidden="true">
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <footer class="pdf-preview-footer">
+            <div class="pdf-preview-controls">
+                <button id="pdfPreviewPrevious" type="button" aria-label="Página anterior" disabled>‹</button>
+                <span id="pdfPreviewPage" aria-live="polite">— / —</span>
+                <button id="pdfPreviewNext" type="button" aria-label="Página siguiente" disabled>›</button>
+                <span class="pdf-preview-separator" aria-hidden="true"></span>
+                <button id="pdfPreviewZoomOut" type="button" aria-label="Reducir zoom" disabled>−</button>
+                <span id="pdfPreviewZoomValue">130%</span>
+                <button id="pdfPreviewZoomIn" type="button" aria-label="Aumentar zoom" disabled>+</button>
+            </div>
+            <div class="pdf-preview-actions">
+                <button id="pdfPreviewFit" type="button" disabled>Ajustar ancho</button>
+            </div>
+        </footer>
+    </section>
+</div>
+
+<div class="image-preview" id="imagePreview" hidden aria-hidden="true">
+    <section
+        class="image-preview-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="imagePreviewTitle"
+        tabindex="-1"
+    >
+        <header class="pdf-preview-toolbar">
+            <div class="pdf-preview-heading">
+                <div class="icon-frame">
+                    <img src="img/favicon.ico" alt="isologo" width="30px">
+                </div>
+                <h2 id="imagePreviewTitle">VISTA PREVIA IMAGEN</h2>
+            </div>
+            <button id="imagePreviewClose" class="modal-close" type="button" aria-label="Cerrar">
+                <img src="img/icons/cancel-white.png" alt="">
+            </button>
+        </header>
+        <div class="image-preview-content">
+            <img id="imagePreviewImage" alt="">
+        </div>
+    </section>
+</div>
+
 <script src="assets/common/api.js"></script>
 <script src="assets/common/common.js"></script>
-<script src="assets/index/home.js"></script>
-<script src="assets/index/sheets.js"></script>
-<script src="assets/index/album.js"></script>
+<script src="assets/common/system-bars.js"></script>
+<script src="assets/common/data-selector.js"></script>
+<script src="assets/common/sheet-metadata.js"></script>
+<script src="assets/common/image-upload.js"></script>
+<script src="assets/index/viewer/viewer.js"></script>
+<script src="assets/index/home/home.js"></script>
+<script src="assets/index/sheets/sheets.js"></script>
+<script src="assets/index/album/album.js"></script>
 <script src="assets/vendor/fullcalendar.global.min.js"></script>
 <script src="assets/vendor/fullcalendar-locales-all.global.min.js"></script>
-<script src="assets/index/calendar.js"></script>
-<script src="assets/index/settings.js"></script>
+<script src="assets/index/calendar/calendar.js"></script>
+<script src="assets/index/settings/settings.js"></script>
 <script src="assets/vendor/chart.umd.min.js"></script>
-<script src="assets/index/statistics.js"></script>
-<script src="assets/index/database.js"></script>
+<script src="assets/index/statistics/statistics.js"></script>
+<script src="assets/index/database/database.js"></script>
 <script src="assets/index/index.js"></script>
 </body>
 </html>

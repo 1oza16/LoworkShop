@@ -11,7 +11,7 @@ body {
     margin: 0 auto;
     padding: 5px;
     background: white;
-    color: var(--texto);
+    color: var(--text-color);
 }
 
 /* Barra de información de la hoja */
@@ -41,7 +41,7 @@ body {
 #saveFileName{
     font-size:15px;
     font-weight:bold;
-    color:var(--azul);
+    color:var(--blue);
 }
 
 .save-status-right{
@@ -49,6 +49,11 @@ body {
     align-items:center;
     gap:20px;
     font-size:13px;
+}
+
+.save-status-right .presence-avatars{
+    margin-top:0;
+    padding-left:0;
 }
 
 .save-state{
@@ -71,6 +76,40 @@ body {
     color:#666;
 }
 
+#remoteFieldLabels{
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+    z-index:900;
+}
+
+.remote-field-label{
+    position:fixed;
+    padding:1px 6px;
+    border-radius:4px;
+    background:#1565c0;
+    color:#fff;
+    font-size:11px;
+    white-space:nowrap;
+}
+
+.remote-field-focus{
+    outline:2px solid #1565c0;
+    outline-offset:1px;
+}
+
+/* Campo con cambios sin sincronizar: contorno pulsante */
+.remote-field-typing{
+    outline-style:dashed;
+    animation:remote-field-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes remote-field-pulse{
+    50%{
+        outline-color:transparent;
+    }
+}
+
 .save-time{
     color:#777;
     font-style:italic;
@@ -78,7 +117,7 @@ body {
 
 /* Barra separadora */
 
-.separador {
+.divider {
     margin: 20px 0 10px 0;
     border: none;
     border-top: 1px dashed #ccc;
@@ -100,10 +139,10 @@ body {
 }
 
 .model:hover {
-    border: 2px dashed var(--azul);
+    border: 2px dashed var(--blue);
 }
 
-#modelUpload {
+#vehicle-image-upload {
     display: none; 
 }
 
@@ -116,7 +155,7 @@ body {
 }
 
 .model-upload-label:hover {
-    color: var(--azul);
+    color: var(--blue);
 }
 
 .title-section {
@@ -124,14 +163,14 @@ body {
 }
 
 .title-section h1 {
-    color: var(--azul);
+    color: var(--blue);
     margin: 0;
     font-size: 28px;
     font-weight: bold;
 }
 
 .title-section p {
-    color: var(--azul);
+    color: var(--blue);
     margin: 5px 0 0 0;
     font-size: 14px;
 }
@@ -139,7 +178,7 @@ body {
 /* Titulo documento */
 
 .document-title {
-    background-color: var(--azul-osc);
+    background-color: var(--blue-dark);
     color: white;
     padding: 10px 15px;
     margin: 0 0 20px 0;
@@ -159,8 +198,8 @@ body {
 
 /* Informacion de la nota (Nombre, fecha, modelo vehiculo y matricula)  */
 
-.info-grid .campo-label {
-    color: var(--azul);
+.info-grid .form-label {
+    color: var(--blue);
 }
 
 .info-grid {
@@ -176,6 +215,7 @@ body {
 }
 
 .info-value {
+    font: inherit;
     font-size: 14px;
     min-height: 20px;
     border: none;
@@ -185,8 +225,33 @@ body {
 }
 
 .info-value:focus {
-    outline: 1px solid var(--azul);
+    outline: 1px solid var(--blue);
     background-color: #f9f9f9;
+}
+
+select.info-value + .data-selector-trigger {
+    min-height: 20px;
+    padding: 2px;
+    border: none;
+    background: transparent;
+    color: var(--text-color);
+    font-size: 14px;
+}
+
+select.info-value + .data-selector-trigger:hover,
+select.info-value + .data-selector-trigger:focus-visible {
+    border: none;
+    outline: 1px solid var(--blue);
+    background: #f9f9f9;
+}
+
+select.info-value + .data-selector-trigger:disabled {
+    background: transparent;
+    opacity: 0.65;
+}
+
+select.info-value + .data-selector-trigger .data-selector-trigger-caret {
+    font-size: 14px;
 }
 
 .full-width {
@@ -207,7 +272,7 @@ body {
 }
 
 .editable-box:focus {
-    outline: 2px solid var(--azul);
+    outline: 2px solid var(--blue);
     background-color: white;
 }
 
@@ -240,19 +305,19 @@ body {
 
 .toolbar-btn.active {
     background: #dce8ff;
-    color: var(--azul);
+    color: var(--blue);
 }
 
 .toolbar-separator {
     width: 1px;
     height: 20px;
-    background: var(--gris-borde);
+    background: var(--gray-border);
     margin: 0 4px;
 }
 
 .toolbar-active {
     background: #dce8ff;
-    color: var(--azul);
+    color: var(--blue);
 }
 
 #fontSizeDisplay {
@@ -267,18 +332,18 @@ body {
 
 /* Area precios */
 
-.precio-section {
+.pricing-section {
     margin-top: 30px;
     text-align: right;
     page-break-inside: avoid
 }
 
-.mano-obra-container {
+.labor-cost-container {
     font-size: 16px;
     margin-bottom: 10px;
 }
 
-.toggle-mano-obra-mini {
+.toggle-labor-button {
     background: transparent;
     border: none;
     cursor: pointer;
@@ -287,13 +352,13 @@ body {
     opacity: 0.55;
 }
 
-.toggle-mano-obra-mini:hover {
+.toggle-labor-button:hover {
     opacity: 1;
 }
 
-.precio-total {
+.total-price {
     display: inline-block;
-    background-color: var(--azul-osc);
+    background-color: var(--blue-dark);
     color: white;
     padding: 15px 30px;
     font-size: 20px;
@@ -301,9 +366,9 @@ body {
     margin-top: 10px;
 }
 
-.precio-input {
+.labor-cost-input {
     border: none;
-    border-bottom: 1px solid var(--texto);
+    border-bottom: 1px solid var(--text-color);
     background: transparent;
     font-size: 16px;
     font-weight: bold;
@@ -312,13 +377,13 @@ body {
     padding: 2px;
 }
 
-.precio-input:focus {
+.labor-cost-input:focus {
     outline: none;
-    border-bottom: 2px solid var(--azul);
+    border-bottom: 2px solid var(--blue);
     background-color: #f9f9f9;
 }
 
-.precio-total-input {
+.total-price-input {
     border: none;
     background: transparent;
     color: white;
@@ -328,13 +393,13 @@ body {
     width: 200px;
 }
 
-.precio-total-input:focus {
+.total-price-input:focus {
     outline: 2px solid white;
 }
 
 /* Seccion de botones limpiar hoja, imprimir y guardar */
 
-.acciones-finales {
+.form-actions {
     background-color: #f7f7f7;
     border: 1px solid #e0e0e0;
     padding: 10px;
@@ -346,28 +411,35 @@ body {
     flex-wrap: wrap;
 }
 
-.acciones-finales .btn-primary {
-    background-color: var(--azul);
+.form-actions .btn-primary {
+    background-color: var(--blue);
 }
 
-.acciones-finales .btn-primary:hover:not(:disabled) {
-    background-color: var(--azul-osc);
+.form-actions .btn-primary:hover:not(:disabled) {
+    background-color: var(--blue-dark);
 }
 
 /* Estilo de impresion */
 
 @media print {
+    body:not([data-can-print="true"]) {
+        display: none !important;
+    }
+
     body {
         padding: 0;
     }
     .modal-overlay,
     .save-status-bar,
     .editor-toolbar, 
-    .toggle-mano-obra-mini,
+    .toggle-labor-button,
     .model-upload-label,
-    .separador,
-    .acciones-finales, 
-    .save-button {
+    .divider,
+    .form-actions,
+    .save-button,
+    .data-selector-trigger,
+    #add-vehicle-image,
+    #toast {
         display: none;
     }
     .model {
@@ -474,31 +546,31 @@ body {
         padding: 6px 8px;
     }
 
-    .precio-section {
+    .pricing-section {
         margin-top: 20px;
     }
 
-    .toggle-mano-obra-mini {
+    .toggle-labor-button {
         margin-right: 0;
     }
 
-    .precio-total {
+    .total-price {
         max-width: 100%;
         padding: 12px 16px;
         font-size: 18px;
     }
 
-    .precio-input,
-    .precio-total-input {
+    .labor-cost-input,
+    .total-price-input {
         max-width: 100%;
     }
 
-    .acciones-finales {
+    .form-actions {
         justify-content: stretch;
         gap: 8px;
     }
 
-    .acciones-finales > button {
+    .form-actions > button {
         flex: 1 1 140px;
     }
 }

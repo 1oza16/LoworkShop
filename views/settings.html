@@ -1,1 +1,118 @@
-<h1>settings</h1>
+<section class="settings-page">
+    <div class="section-header">PERFIL DE USUARIO</div>
+    <div class="settings-profile-card">
+        <div class="settings-profile-photo-section">
+            <div class="settings-profile-photo-container">
+                <img
+                    id="settings-profile-photo"
+                    class="settings-profile-photo"
+                    src="img/icons/user.png"
+                    alt="Foto de perfil"
+                >
+                <button
+                    id="settings-profile-photo-zoom"
+                    class="settings-profile-photo-zoom"
+                    type="button"
+                    aria-label="Ver foto de perfil"
+                    hidden
+                >
+                    <span class="icon-frame">
+                        <img src="img/icons/zoom.png" alt="" class="icon">
+                    </span>
+                </button>
+            </div>
+            <div
+                id="settings-profile-photo-actions"
+                class="settings-profile-photo-actions"
+                hidden
+            >
+                <button id="settings-change-photo" class="btn-primary" type="button">
+                    Cambiar foto de perfil
+                </button>
+                <button id="settings-delete-photo" class="btn-action" type="button" hidden>
+                    Eliminar foto de perfil
+                </button>
+            </div>
+        </div>
+        <div class="settings-profile-info">
+            <div class="settings-profile-field">
+                <span class="settings-profile-label">Nombre</span>
+                <span id="settings-user-name"></span>
+            </div>
+            <div class="settings-profile-field">
+                <span class="settings-profile-label">Tipo de perfil</span>
+                <span id="settings-user-role"></span>
+            </div>
+            <div class="settings-profile-field">
+                <span class="settings-profile-label">Correo electrónico</span>
+                <span id="settings-user-email"></span>
+            </div>
+            <div class="settings-profile-actions">
+                <button
+                    id="settings-edit-profile"
+                    class="btn-primary"
+                    type="button"
+                    aria-expanded="false"
+                    aria-controls="settings-profile-edit-options settings-profile-photo-actions"
+                >
+                    Editar perfil
+                </button>
+            </div>
+            <div id="settings-profile-edit-options" class="settings-profile-edit-options" hidden>
+                <form id="settings-email-form" class="settings-email-form" hidden>
+                    <div class="settings-profile-field">
+                        <label class="settings-profile-label" for="settings-email-input">
+                            Cambiar correo electrónico
+                        </label>
+                        <input
+                            id="settings-email-input"
+                            class="form-input"
+                            name="email"
+                            type="email"
+                            maxlength="254"
+                            autocomplete="email"
+                            required
+                        >
+                    </div>
+                    <button id="settings-email-submit" class="btn-primary" type="submit">
+                        Guardar correo
+                    </button>
+                </form>
+                <form id="settings-password-form" class="settings-password-form" hidden>
+                    <div class="settings-password-fields">
+                        <div class="settings-profile-field">
+                            <label class="settings-profile-label" for="settings-new-password">
+                                Nueva contraseña
+                            </label>
+                            <input
+                                id="settings-new-password"
+                                class="form-input"
+                                name="new_password"
+                                type="password"
+                                minlength="8"
+                                autocomplete="new-password"
+                                required
+                            >
+                        </div>
+                        <div class="settings-profile-field">
+                            <label class="settings-profile-label" for="settings-current-password">
+                                Contraseña actual
+                            </label>
+                            <input
+                                id="settings-current-password"
+                                class="form-input"
+                                name="current_password"
+                                type="password"
+                                autocomplete="current-password"
+                                required
+                            >
+                        </div>
+                    </div>
+                    <button id="settings-password-submit" class="btn-primary" type="submit">
+                        Cambiar contraseña
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>

@@ -6,11 +6,11 @@
             <div class="stat-label">Total hojas guardadas</div>
         </div>
         <div class="stat-item">
-            <div class="stat-num" id="stat-mes">—</div>
+            <div class="stat-num" id="stat-month">—</div>
             <div class="stat-label">Modificadas este mes</div>
         </div>
         <div class="stat-item">
-            <div class="stat-num" id="stat-ultima">—</div>
+            <div class="stat-num" id="stat-latest">—</div>
             <div class="stat-label">Última modificada</div>
         </div>
     </div>
@@ -18,19 +18,19 @@
 
 <div class="section-header">ACCIONES RÁPIDAS</div>
 <div class="section-box">
-    <div class="acciones-grid">
-        <button class="btn-accion" id="btn-abrir-modal">
+    <div class="action-grid">
+        <button class="action-button" id="open-sheet-modal-button">
                 <img src="img/icons/sheet1.png" alt="loworkshop_sheet" class="icon">
             <div>
-                <div class="accion-titulo">Nueva hoja</div>
-                <div class="accion-desc">Crear hoja de presupuesto y reparación en blanco</div>
+                <div class="action-title">Nueva hoja</div>
+                <div class="action-description">Crear hoja de presupuesto y reparación en blanco</div>
             </div>
         </button>
-        <button class="btn-accion" id="btn-recargar">
+        <button class="action-button" id="reload-sheets-button">
                 <img src="img/icons/reload1.png" alt="reload" class="icon">
             <div>
-                <div class="accion-titulo">Actualizar lista</div>
-                <div class="accion-desc">Recargar las hojas desde la carpeta seleccionada</div>
+                <div class="action-title">Actualizar lista</div>
+                <div class="action-description">Recargar las hojas desde la carpeta seleccionada</div>
             </div>
         </button>
     </div>
@@ -38,70 +38,71 @@
 
 <div class="section-header section-header-more" id="sheets">HOJAS GUARDADAS</div>
 <div class="section-box">
-    <div class="buscador-wrap">
+    <div class="search-wrapper">
         <img src="img/icons/tracker.png" alt="reload" class="icon">
-        <input type="text" id="buscador" placeholder="Buscar por nombre de hoja…">
+        <input type="text" id="search-input" placeholder="Buscar por nombre de hoja…">
     </div>
-    <div id="lista-hojas" class="lista-hojas-home">
-        <div class="estado-vacio">
+    <div id="sheet-list" class="home-sheet-list">
+        <div class="empty-state">
         </div>
     </div>
 </div>
 
-<!-- MODAL NEW SHEET -->
+<!-- Modal nueva hoja -->
 <div class="modal-overlay" id="overlay-new-sheet">
     <div class="modal-box">
         <div class="modal-header">
-            <div class="marco-icono">
+            <div class="icon-frame">
                 <img src="img/favicon.ico" alt="isologo" width="30px">
             </div>
             
             <h3>NUEVA HOJA DE PRESUPUESTO Y REPARACIÓN</h3>
+            <button class="modal-close" type="button" aria-label="Cerrar">
+                <img src="img/icons/cancel-white.png" alt="">
+            </button>
         </div>
 
         <div class="modal-body">
-            <div class="campo-grupo">
-                <label class="campo-label" for="inp-cliente">Nombre del cliente</label>
-                <select class="campo-input" id="inp-cliente">
+            <div class="form-group">
+                <label class="form-label" for="client-select">Nombre del cliente</label>
+                <select class="form-input" id="client-select">
                     <option value="">Seleccionar cliente</option>
                 </select>
             </div>
-            <div class="campo-grupo">
-                <label class="campo-label" for="inp-matricula">Matrícula del vehículo</label>
-                <input type="text" class="campo-input" id="inp-matricula" placeholder="3333 XXX">
+            <div class="form-group">
+                <label class="form-label" for="license-plate-input">Matrícula del vehículo</label>
+                <input type="text" class="form-input" id="license-plate-input" placeholder="3333 XXX">
             </div>
-            <div class="campo-grupo">
-                <label class="campo-label" for="inp-marca">Marca del vehículo</label>
-                <select class="campo-input" id="inp-marca">
+            <div class="form-group">
+                <label class="form-label" for="brand-select">Marca del vehículo</label>
+                <select class="form-input" id="brand-select">
                     <option value="">Seleccionar marca</option>
                 </select>
             </div>
-            <div class="campo-grupo">
-                <label class="campo-label" for="inp-modelo">Modelo del vehículo</label>
-                <select class="campo-input" id="inp-modelo" disabled>
+            <div class="form-group">
+                <label class="form-label" for="model-select">Modelo del vehículo</label>
+                <select class="form-input" id="model-select" disabled>
                     <option value="">Seleccionar modelo</option>
                 </select>
             </div>
-            <div class="campo-grupo">
-                <label class="campo-label" for="inp-kilometraje">Kilometraje</label>
-                <div class="kilometraje-value">
-                    <input type="number" class="campo-input kilometraje-input" id="inp-kilometraje" min="0" step="1" placeholder="Introduce kilometraje">
-                    <select class="campo-input kilometraje-unit" id="unidadKilometraje" aria-label="Unidad de kilometraje">
+            <div class="form-group">
+                <label class="form-label" for="mileage-input">Kilometraje</label>
+                <div class="mileage-value">
+                    <input type="number" class="form-input mileage-input" id="mileage-input" min="0" step="1" placeholder="Introduce kilometraje">
+                    <select class="form-input mileage-unit" id="mileage-unit-select" aria-label="Unidad de kilometraje">
                         <option value="km" selected>km</option>
                         <option value="millas">millas</option>
                     </select>
                 </div>
             </div>
-            <div class="campo-grupo">
-                <label class="campo-label" for="inp-fecha">Fecha de reparación</label>
-                <input type="date" class="campo-input" id="inp-fecha">
+            <div class="form-group">
+                <label class="form-label" for="repair-date-input">Fecha de reparación</label>
+                <input type="date" class="form-input" id="repair-date-input">
             </div>
 
-            <div class="preview-nombre" id="preview-nombre"></div>
-
             <div class="modal-footer">
-                <button class="btn-cancel" id="btn-cerrar-modal">Cancelar</button>
-                <button class="btn-primary" id="btn-crear-hoja">Crear hoja</button>
+                <button class="btn-cancel" id="close-sheet-modal-button">Cancelar</button>
+                <button class="btn-primary" id="create-sheet-button">Crear hoja</button>
             </div>
         </div>
     </div>

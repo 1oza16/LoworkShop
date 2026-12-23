@@ -1,42 +1,44 @@
 let autoSaveTimer = null;
-let guardando = false;
-let cambiosPendientes = false;
+let saving = false;
+let pendingChanges = false;
 let modifiedHeaderData = false;
 let changeRevision = 0;
 let headerRevision = 0;
-let savedHeaderValues = null;
-const AUTO_SAVE_DELAY = 800;
+let lastModifiedAt = null;
+// Campos con cambios sin sincronizar: fieldId -> revisión del último cambio
+const pendingFields = new Map();
+const AUTO_SAVE_DELAY = 400;
 
 // Actualizar la barra de guardado según el estado
-function actualizarBarraGuardado(estado){
-    const estadoEl = document.getElementById("saveState");
-    const horaEl = document.getElementById("saveTime");
+function updateSaveBar(state){
+    const stateElement = document.getElementById("saveState");
+    const timeElement = document.getElementById("saveTime");
 
-    estadoEl.className = "save-state " + estado;
+    stateElement.className = "save-state " + state;
 
-    switch(estado){
+    switch(state){
         case "saved":
-            estadoEl.textContent = "Guardado";
-            horaEl.textContent = obtenerHoraActual();
+            stateElement.textContent = "Guardado";
+            timeElement.textContent = lastModifiedAt ? getTimeText(lastModifiedAt) : "";
             break;
 
         case "saving":
-            estadoEl.textContent = "Guardando...";
+            stateElement.textContent = "Guardando...";
             break;
 
         case "pending":
-            estadoEl.textContent = "Cambios pendientes";
+            stateElement.textContent = "Cambios pendientes";
             break;
 
         case "error":
-            estadoEl.textContent = "Error en guardado";
+            stateElement.textContent = "Error en guardado";
             break;
     }
 
-} // actualizarBarraGuardado()
+}
 
-function obtenerHoraActual(){
-    return new Date().toLocaleTimeString(
+function getTimeText(date){
+    return date.toLocaleTimeString(
         "es-ES",
         {
             hour:"2-digit",
@@ -44,95 +46,143 @@ function obtenerHoraActual(){
             second:"2-digit"
         }
     );
-} // obtenerHoraActual()
+}
 
-function actualizarNombreHoja(){
-    let nombre = window.location.pathname.split('/').pop();
-    nombre = decodeURIComponent(nombre.replace(/\.html$/i, ""));
+function updateSheetName(){
+    const selectedText = id => document.getElementById(id)?.selectedOptions[0]?.textContent.trim() || "";
+    const label = getSheetTitle({
+        client_name: selectedText("sheet-client"),
+        brand_name: selectedText("sheet-brand"),
+        model_name: selectedText("sheet-model"),
+        date: document.getElementById("sheet-date")?.value || ""
+    });
 
-    document.getElementById("saveFileName").textContent = nombre || "Nueva hoja";
-} // actualizarNombreHoja()
+    document.getElementById("saveFileName").textContent = label;
+    document.title = label;
+}
 
-function marcarComoModificada() {
-    cambiosPendientes = true;
+function setLastModifiedAt(timestamp) {
+    if (!timestamp) {
+        return;
+    }
+    lastModifiedAt = new Date(timestamp);
+    updateSaveBar("saved");
+}
+
+function markAsModified(target = null) {
+    pendingChanges = true;
     changeRevision++;
-    actualizarBarraGuardado("pending");
+    lastModifiedAt = new Date();
+    markFieldPending(target);
+    updateSaveBar("pending");
     clearTimeout(autoSaveTimer);
 
     autoSaveTimer = setTimeout(() => {
-        guardarHoja(false);
+        saveSheet(false);
     }, AUTO_SAVE_DELAY);
-} // marcarComoModificada()
-
-function marcarCabeceraComoModificada() {
-    modifiedHeaderData = true;
-    headerRevision++;
-    marcarComoModificada();
 }
 
-function capturarDatosCabecera() {
-    return {
-        cliente: document.getElementById("cliente")?.value || "",
-        marca: document.getElementById("marca")?.value || "",
-        modelo: document.getElementById("modelo")?.value || "",
-        matricula: document.getElementById("matricula")?.value || "",
-        fecha: document.getElementById("fecha")?.value || "",
-        kilometraje: document.getElementById("kilometraje")?.value || "",
-        unidadKilometraje: document.getElementById("unidadKilometraje")?.value || "km"
-    };
-}
-
-function restaurarDatosCabecera(values) {
-    if (!values) {
+// Marca el campo como pendiente de sincronizar para que los demás lo vean
+function markFieldPending(target) {
+    const field = getSheetFieldId(target);
+    if (!field) {
         return;
     }
-    document.getElementById("cliente").value = values.cliente;
-    const brand = document.getElementById("marca");
-    brand.value = values.marca;
-    brand.dispatchEvent(new Event("change", { bubbles: true }));
-    document.getElementById("modelo").value = values.modelo;
-    document.getElementById("matricula").value = values.matricula;
-    document.getElementById("fecha").value = values.fecha;
-    document.getElementById("kilometraje").value = values.kilometraje;
-    document.getElementById("unidadKilometraje").value = values.unidadKilometraje;
+
+    const isNew = !pendingFields.has(field);
+    pendingFields.set(field, changeRevision);
+    if (isNew) {
+        sendPresence();
+    }
+}
+
+// Quita los campos ya guardados; los cambios posteriores a la revisión siguen pendientes
+function clearSavedFields(savedRevision) {
+    let cleared = false;
+    pendingFields.forEach((revision, field) => {
+        if (revision <= savedRevision) {
+            pendingFields.delete(field);
+            cleared = true;
+        }
+    });
+    if (cleared) {
+        sendPresence();
+    }
+}
+
+function markHeaderAsModified(target = null) {
+    modifiedHeaderData = true;
+    headerRevision++;
+    updateSheetName();
+    markAsModified(target);
+}
+
+// Permite solo números positivos con hasta 2 decimales (el backend valida el resto)
+function sanitizeTotalInput(input) {
+    const match = input.value.match(/^\d*(\.\d{0,2})?/);
+    input.value = match ? match[0] : "";
 }
 
 // Guardar hoja 
-async function guardarHoja(forzar = true) {
-    if (guardando)
+async function saveSheet(force = true) {
+    if (saving || sheetDeleted)
         return;
 
-    if (!forzar && !cambiosPendientes)
+    // El autoguardado espera mientras hay un aviso abierto, para no reemplazar el diálogo
+    if (!force && (!pendingChanges || sheetConflict || remoteDialogOpen))
         return;
 
-    guardando = true;
-    actualizarBarraGuardado("saving");
+    saving = true;
+    updateSaveBar("saving");
     const savedRevision = changeRevision;
     const savedHeaderRevision = headerRevision;
 
     try {
-        const nombre = decodeURIComponent(
-            window.location.pathname.split("/").pop()
-        ).replace(/\.html$/i, "");
-        const clonHTML = document.documentElement.cloneNode(true);
-        const infoGridOriginal = document.querySelector(".info-grid");
-        const infoGridClone = clonHTML.querySelector(".info-grid");
+        const uuid = document.querySelector('meta[name="ficha-uuid"]')?.content;
+        const htmlClone = document.documentElement.cloneNode(true);
+        removeCollaborationElements(htmlClone);
+        const originalInfoGrid = document.querySelector(".info-grid");
+        const clonedInfoGrid = htmlClone.querySelector(".info-grid");
 
-        infoGridOriginal?.querySelectorAll("input").forEach(input => {
-            infoGridClone.querySelector(`#${input.id}`)
+        originalInfoGrid?.querySelectorAll("input").forEach(input => {
+            clonedInfoGrid.querySelector(`#${input.id}`)
                 ?.setAttribute("value", input.value);
         });
-        infoGridOriginal?.querySelectorAll("select").forEach(select => {
-            const clone = infoGridClone.querySelector(`#${select.id}`);
+        originalInfoGrid?.querySelectorAll("select").forEach(select => {
+            const clone = clonedInfoGrid.querySelector(`#${select.id}`);
             clone?.querySelectorAll("option").forEach(option => {
                 option.toggleAttribute("selected", option.value === select.value);
             });
         });
 
-        const html = clonHTML.outerHTML;
-        const clon = clonHTML.cloneNode(true);
+        htmlClone.querySelectorAll(".data-selector-trigger").forEach(trigger => {
+            if (trigger.previousElementSibling instanceof HTMLSelectElement) {
+                trigger.previousElementSibling.hidden = false;
+            }
+            trigger.remove();
+        });
+        htmlClone.querySelector("#overlay-data-selector")?.remove();
+        // Un modal abierto no debe quedar en la hoja guardada ni en el PDF
+        htmlClone.querySelectorAll(".modal-overlay.visible").forEach(modal => modal.classList.remove("visible"));
 
-        clon.querySelectorAll(".precio-input, .precio-total-input, .info-value").forEach(input => {
+        const bodyClone = htmlClone.querySelector("body");
+        if (bodyClone) {
+            bodyClone.dataset.canPrint = "false";
+        }
+        htmlClone.querySelectorAll(
+            '[data-permission="sheet.pdf"], [data-permission="sheet.clear"]'
+        ).forEach(control => {
+            control.hidden = true;
+        });
+
+        document.querySelectorAll(".labor-cost-input, .total-price-input").forEach(input => {
+            htmlClone.querySelector(`#${input.id}`)?.setAttribute("value", input.value);
+        });
+
+        const html = htmlClone.outerHTML;
+        const pdfClone = htmlClone.cloneNode(true);
+
+        pdfClone.querySelectorAll(".labor-cost-input, .total-price-input, .info-value").forEach(input => {
             const span = document.createElement("span");
             span.className = input.className;
             span.textContent = input instanceof HTMLSelectElement
@@ -142,115 +192,103 @@ async function guardarHoja(forzar = true) {
             input.replaceWith(span);
         });
 
-        const htmlPDF = "<!DOCTYPE html>\n" + clon.outerHTML;
-        const datosCabecera = modifiedHeaderData
+        const htmlPDF = "<!DOCTYPE html>\n" + pdfClone.outerHTML;
+        const headerData = modifiedHeaderData
             ? {
-                uuid: document.querySelector('meta[name="ficha-uuid"]')?.content,
-                clienteUuid: document.getElementById("cliente").value,
-                modeloUuid: document.getElementById("modelo").value,
-                matricula: document.getElementById("matricula").value.trim(),
-                fecha: document.getElementById("fecha").value,
-                kilometraje: document.getElementById("kilometraje").value
+                clienteUuid: document.getElementById("sheet-client").value,
+                modeloUuid: document.getElementById("sheet-model").value,
+                matricula: document.getElementById("sheet-license-plate").value.trim(),
+                fecha: document.getElementById("sheet-date").value,
+                kilometraje: document.getElementById("sheet-mileage").value,
+                total: document.querySelector(".total-price-input")?.value || ""
             }
             : null;
-        let resp;
-        try {
-            resp = await API.saveSheet(nombre, html, htmlPDF, datosCabecera);
-        } catch (error) {
-            if (!error.conflict) {
-                throw error;
-            }
-            const overwrite = await confirmar(
-                "Sobrescribir hoja",
-                `La hoja "${error.newName}" ya existe. ¿Deseas reemplazarla?`
-            );
-            if (!overwrite) {
-                restaurarDatosCabecera(savedHeaderValues);
-                modifiedHeaderData = false;
-                headerRevision++;
-                cambiosPendientes = true;
-                changeRevision++;
-                actualizarBarraGuardado("pending");
-                return;
-            }
-            resp = await API.saveSheet(
-                nombre,
-                html,
-                htmlPDF,
-                datosCabecera,
-                true
-            );
-        }
+        const resp = await API.saveSheet(uuid, html, htmlPDF, headerData, sheetBaseRevision, collaborationTabId);
 
         if (!resp.ok) {
             throw new Error(resp.error);
         }
+        sheetBaseRevision = resp.revision;
 
         if (savedHeaderRevision === headerRevision) {
             modifiedHeaderData = false;
-            savedHeaderValues = capturarDatosCabecera();
         }
         if (savedRevision === changeRevision) {
-            cambiosPendientes = false;
-            actualizarBarraGuardado("saved");
+            pendingChanges = false;
+            updateSaveBar("saved");
         }
-        if (resp.renamed) {
-            window.history.replaceState(null, "", resp.newUrl);
-            document.getElementById("saveFileName").textContent =
-                resp.newName.replace(/\.html$/i, "");
-            document.title = resp.title;
-        }
-
+        clearSavedFields(savedRevision);
     } catch (err) {
         console.error(err);
-        actualizarBarraGuardado("error");
+        if (err.conflict) {
+            updateSaveBar("pending");
+            handleSheetConflict(err.revision);
+        } else {
+            updateSaveBar("error");
+            toast("No se pudo guardar la hoja. Inténtalo de nuevo.", true);
+        }
     } finally {
-        guardando = false;
-        if (savedRevision !== changeRevision) {
+        saving = false;
+        flushDeferredRemoteRevision();
+        if (savedRevision !== changeRevision && !sheetConflict) {
             clearTimeout(autoSaveTimer);
-            autoSaveTimer = setTimeout(() => guardarHoja(false), AUTO_SAVE_DELAY);
+            autoSaveTimer = setTimeout(() => saveSheet(false), AUTO_SAVE_DELAY);
         }
     }
 
-} // guardarHoja()
+}
 
 // Eventos de guardado automático y actualización de la barra superior
 document.addEventListener("DOMContentLoaded", () => {
-    actualizarNombreHoja();
-    actualizarBarraGuardado("saved");
-    savedHeaderValues = capturarDatosCabecera();
+    updateSheetName();
+    updateSaveBar("saved");
 });
 
 document.addEventListener("sheet-header-loaded", () => {
-    savedHeaderValues = capturarDatosCabecera();
+    updateSheetName();
+});
+
+document.addEventListener("change", (e)=>{
+    if (e.target.matches(".total-price-input") && e.target.value === "") {
+        e.target.value = "0.00";
+        markHeaderAsModified(e.target);
+    }
 });
 
 document.addEventListener("input", (e)=>{
-    if (e.target.closest(".info-grid") && e.target.matches("input")) {
-        if (["cliente", "marca", "modelo", "matricula", "fecha", "kilometraje"]
+    if (e.target.matches(".total-price-input")) {
+        sanitizeTotalInput(e.target);
+        markHeaderAsModified(e.target);
+    } else if (e.target.closest(".info-grid") && e.target.matches("input")) {
+        if (["sheet-client", "sheet-brand", "sheet-model", "sheet-license-plate", "sheet-date", "sheet-mileage"]
             .includes(e.target.id)) {
-            marcarCabeceraComoModificada();
+            markHeaderAsModified(e.target);
         } else {
-            marcarComoModificada();
+            markAsModified(e.target);
         }
     } else if(e.target.closest(".editable-box")) {
-        marcarComoModificada();
+        markAsModified(e.target);
     }
 });
 
 document.addEventListener("change",(e)=>{
+    // Los modales (biblioteca, buscador) no son datos de la hoja
+    if (e.target.closest(".modal-overlay")) {
+        return;
+    }
+
     if (e.target.closest(".info-grid")) {
-        if (["cliente", "marca", "modelo", "matricula", "fecha", "kilometraje"]
+        if (["sheet-client", "sheet-brand", "sheet-model", "sheet-license-plate", "sheet-date", "sheet-mileage"]
             .includes(e.target.id)) {
-            marcarCabeceraComoModificada();
+            markHeaderAsModified(e.target);
         } else {
-            marcarComoModificada();
+            markAsModified(e.target);
         }
     } else if (
         e.target.matches("input") ||
         e.target.matches("select") ||
         e.target.matches("textarea")
     ){
-        marcarComoModificada();
+        markAsModified(e.target);
     }
 });

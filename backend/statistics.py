@@ -9,20 +9,20 @@ def get_statistics_data():
         records = connection.execute(
             """
             SELECT
-                fichas.uuid,
-                fichas.cliente_uuid,
-                clientes.nombre AS cliente,
-                fichas.modelo_uuid,
-                modelos.nombre AS modelo,
-                modelos.marca_uuid,
-                marcas.nombre AS marca,
-                fichas.fecha,
-                fichas.kilometraje,
-                fichas.matricula
-            FROM fichas
-            LEFT JOIN clientes ON clientes.uuid = fichas.cliente_uuid
-            LEFT JOIN modelos ON modelos.uuid = fichas.modelo_uuid
-            LEFT JOIN marcas ON marcas.uuid = modelos.marca_uuid
+                sheets.uuid,
+                sheets.client_uuid,
+                clients.name AS client,
+                sheets.model_uuid,
+                models.name AS model,
+                models.brand_uuid,
+                brands.name AS brand,
+                sheets.date,
+                sheets.mileage,
+                sheets.plate
+            FROM sheets
+            LEFT JOIN clients ON clients.uuid = sheets.client_uuid
+            LEFT JOIN models ON models.uuid = sheets.model_uuid
+            LEFT JOIN brands ON brands.uuid = models.brand_uuid
             """
         ).fetchall()
 

@@ -1,0 +1,184 @@
+.database-grid > .empty-state,
+.database-grid > .database-records-wrap {
+    grid-column: 1 / -1;
+}
+
+.database-indicator-bar {
+    justify-content: flex-start;
+}
+
+.database-create-record[hidden] {
+    display: none;
+}
+
+.database-table-card {
+    min-height: 110px;
+    padding: 18px;
+    border: 1px solid var(--gray-border);
+    background: var(--white);
+    color: var(--text-color);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 7px;
+    transition: border-color 0.15s, background-color 0.15s;
+}
+
+.database-table-card:hover {
+    border-color: var(--blue);
+    background: #f5f8ff;
+}
+
+.database-table-name {
+    color: var(--blue);
+    font-size: 16px;
+    font-weight: bold;
+}
+
+.database-table-count {
+    color: #888;
+    font-size: 13px;
+}
+
+.database-records-wrap {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    background: var(--white);
+    border: 1px solid var(--gray-border);
+}
+
+.database-records {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.database-records th,
+.database-records td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #e7e7e7;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.database-records th {
+    background: #f5f5f5;
+    color: var(--blue);
+    font-weight: bold;
+}
+
+.database-records tbody tr {
+    transition: background-color 0.12s;
+}
+
+.database-records tbody tr:hover {
+    background: #f5f8ff;
+}
+
+.database-records tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.database-actions-heading,
+.database-record-actions {
+    width: 1%;
+    text-align: right !important;
+}
+
+.database-record-actions {
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+
+.database-record-actions > div {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.database-profile-photo-container {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    overflow: hidden;
+}
+
+.database-profile-photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.database-profile-photo-zoom {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    background: rgba(0, 0, 0, 0.42);
+    cursor: zoom-in;
+    transition: opacity 0.15s ease;
+}
+
+.database-profile-photo-container:hover .database-profile-photo-zoom,
+.database-profile-photo-zoom:focus-visible {
+    opacity: 1;
+}
+
+.database-profile-photo-zoom .icon-frame {
+    width: 20px;
+    height: 20px;
+    margin-right: 0;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+.database-profile-photo-zoom .icon-frame .icon {
+    width: 14px;
+    height: 14px;
+}
+
+.database-records tr:hover .database-record-actions,
+.database-records tr:focus-within .database-record-actions {
+    opacity: 1;
+}
+
+.database-modal {
+    max-height: 85vh;
+    overflow-y: auto;
+}
+
+.database-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+
+.database-error button {
+    width: fit-content;
+}
+
+@media (hover: none) {
+    .database-record-actions {
+        opacity: 1;
+    }
+}
+
+@media screen and (max-width: 767px) {
+    .database-records th,
+    .database-records td {
+        padding: 8px;
+    }
+}

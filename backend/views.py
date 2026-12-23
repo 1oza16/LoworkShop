@@ -1,22 +1,23 @@
 from core import filesystem
 
+
 def api_get_view(handler):
 
-    nombre_vista = handler.path.removeprefix("/api/get-view/")
+    view_name = handler.path.removeprefix("/api/get-view/")
 
-    ruta_vista = filesystem.VIEWS / f"{nombre_vista}.html"
+    view_path = filesystem.VIEWS / f"{view_name}.html"
 
-    if not ruta_vista.is_file():
+    if not view_path.is_file():
         return handler.send_error(
             404,
             "Vista no encontrada"
         )
 
     try:
-        with open(ruta_vista, "r", encoding="utf-8") as f:
+        with open(view_path, "r", encoding="utf-8") as f:
             html = f.read()
 
-        contenido = html.encode("utf-8")
+        content = html.encode("utf-8")
 
         handler.send_response(200)
         handler.send_header(
@@ -25,11 +26,11 @@ def api_get_view(handler):
         )
         handler.send_header(
             "Content-Length",
-            str(len(contenido))
+            str(len(content))
         )
         handler.end_headers()
 
-        handler.wfile.write(contenido)
+        handler.wfile.write(content)
 
     except Exception as e:
 

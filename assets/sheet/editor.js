@@ -1,47 +1,47 @@
-let formatoCopiado = null;
-let pincelActivo = false;
-let tamanoFuenteActual = 14;
+let copiedFormat = null;
+let formatBrushActive = false;
+let currentFontSize = 14;
 
 // Copiar formato de texto seleccionado
-function copiarFormato() {
-    const seleccion =window.getSelection();
+function copyFormat() {
+    const selection = window.getSelection();
 
-    if (!seleccion.rangeCount) return;
+    if (!selection.rangeCount) return;
 
-    let nodo = seleccion.anchorNode;
+    let node = selection.anchorNode;
 
-    if (nodo.nodeType === 3) {
-        nodo = nodo.parentElement;
+    if (node.nodeType === 3) {
+        node = node.parentElement;
     }
 
-    formatoCopiado = {
-        fontWeight: getComputedStyle(nodo).fontWeight,
-        fontStyle: getComputedStyle(nodo).fontStyle,
-        textDecoration: getComputedStyle(nodo).textDecoration,
-        fontSize: getComputedStyle(nodo).fontSize
+    copiedFormat = {
+        fontWeight: getComputedStyle(node).fontWeight,
+        fontStyle: getComputedStyle(node).fontStyle,
+        textDecoration: getComputedStyle(node).textDecoration,
+        fontSize: getComputedStyle(node).fontSize
     };
 
-    document.getElementById('btnCopiarFormato').classList.add('toolbar-active');
-} // copiarFormato()
+    document.getElementById('copy-format-button').classList.add('toolbar-active');
+}
 
 // Aplicar formato copiado al texto seleccionado
-function aplicarFormatoCopiado() {
-    if (!formatoCopiado) return;
+function applyCopiedFormat() {
+    if (!copiedFormat) return;
 
-    const seleccion = window.getSelection();
+    const selection = window.getSelection();
 
-    if (!seleccion.rangeCount) return;
+    if (!selection.rangeCount) return;
 
-    const range = seleccion.getRangeAt(0);
+    const range = selection.getRangeAt(0);
 
     if (range.collapsed) return;
 
     const span = document.createElement('span');
 
-    span.style.fontWeight = formatoCopiado.fontWeight;
-    span.style.fontStyle = formatoCopiado.fontStyle;
-    span.style.textDecoration = formatoCopiado.textDecoration;
-    span.style.fontSize = formatoCopiado.fontSize;
+    span.style.fontWeight = copiedFormat.fontWeight;
+    span.style.fontStyle = copiedFormat.fontStyle;
+    span.style.textDecoration = copiedFormat.textDecoration;
+    span.style.fontSize = copiedFormat.fontSize;
 
     try {
         range.surroundContents(
@@ -53,126 +53,126 @@ function aplicarFormatoCopiado() {
             false,
             `<span
                 style="
-                font-weight:${formatoCopiado.fontWeight};
-                font-style:${formatoCopiado.fontStyle};
-                text-decoration:${formatoCopiado.textDecoration};
-                font-size:${formatoCopiado.fontSize};
+                font-weight:${copiedFormat.fontWeight};
+                font-style:${copiedFormat.fontStyle};
+                text-decoration:${copiedFormat.textDecoration};
+                font-size:${copiedFormat.fontSize};
                 ">
                 ${range.toString()}
             </span>`
         );
     }
-} // aplicarFormatoCopiado()
+}
 
 // Función que decide si copiar o aplicar formato
-function accionCopiarFormato() {
-    if (!pincelActivo) {
-        copiarFormato();
+function handleFormatBrushClick() {
+    if (!formatBrushActive) {
+        copyFormat();
 
-        pincelActivo = true;
-        document.getElementById('btnCopiarFormato').classList.add('toolbar-active');
+        formatBrushActive = true;
+        document.getElementById('copy-format-button').classList.add('toolbar-active');
     } else {
-        pincelActivo = false;
-        document.getElementById('btnCopiarFormato').classList.remove('toolbar-active');
+        formatBrushActive = false;
+        document.getElementById('copy-format-button').classList.remove('toolbar-active');
     }
-} // accionCopiarFormato()
+}
 
 // Aplicar formato copiado si el pincel está activo
-function aplicarPincelSiActivo() {
-    if (!pincelActivo) return;
+function applyActiveFormatBrush() {
+    if (!formatBrushActive) return;
 
-    const seleccion = window.getSelection();
+    const selection = window.getSelection();
 
-    if (!seleccion.rangeCount) return;
+    if (!selection.rangeCount) return;
 
-    const range = seleccion.getRangeAt(0);
+    const range = selection.getRangeAt(0);
 
     if (range.collapsed) return;
 
-    aplicarFormatoCopiado();
-} // aplicarPincelSiActivo()
+    applyCopiedFormat();
+}
 
 // Actualizar estado de los botones del toolbar según el estilo del texto seleccionado
-function actualizarEstadoToolbar() {
-    actualizarBoton('btnBold', 'bold');
-    actualizarBoton('btnItalic','italic');
-    actualizarBoton('btnUnderline','underline');
-    actualizarBoton('btnLista','insertUnorderedList');
-    actualizarBoton('btnListaNumerada','insertOrderedList');
-} // actualizarEstadoToolbar()
+function updateToolbarState() {
+    updateToolbarButton('btnBold', 'bold');
+    updateToolbarButton('btnItalic','italic');
+    updateToolbarButton('btnUnderline','underline');
+    updateToolbarButton('btnLista','insertUnorderedList');
+    updateToolbarButton('btnListaNumerada','insertOrderedList');
+}
 
 // Actualizar el estado de un botón según el comando de edición
-function actualizarBoton(idBoton, comando) {
-    const boton = document.getElementById(idBoton);
+function updateToolbarButton(buttonId, command) {
+    const button = document.getElementById(buttonId);
 
-    if (!boton) return;
+    if (!button) return;
 
     try {
-        if (document.queryCommandState(comando)) {
-            boton.classList.add('active');
+        if (document.queryCommandState(command)) {
+            button.classList.add('active');
         } else {
-            boton.classList.remove('active');
+            button.classList.remove('active');
         }
     } catch {}
-} // actualizarBoton()
+}
 
 // Cambiar tamaño de fuente del texto seleccionado
-function cambiarTamanoSeleccion(delta) {
-    const seleccion = window.getSelection();
+function changeSelectedTextSize(delta) {
+    const selection = window.getSelection();
 
-    if (!seleccion.rangeCount) return;
+    if (!selection.rangeCount) return;
 
-    const range = seleccion.getRangeAt(0);
+    const range = selection.getRangeAt(0);
 
     if (range.collapsed) return;
 
-    const nuevoTamano = tamanoFuenteActual + delta;
+    const newSize = currentFontSize + delta;
 
     const span = document.createElement('span');
 
-    span.style.fontSize = `${nuevoTamano}px`;
+    span.style.fontSize = `${newSize}px`;
 
     try {
         range.surroundContents(span);
     } catch {
-        document.execCommand('insertHTML', false, `<span style="font-size:${nuevoTamano}px">${range.toString()}</span>`);
+        document.execCommand('insertHTML', false, `<span style="font-size:${newSize}px">${range.toString()}</span>`);
     }
 
-    tamanoFuenteActual = nuevoTamano;
-    actualizarTamanoToolbar();
-} // cambiarTamanoSeleccion()
+    currentFontSize = newSize;
+    updateFontSizeToolbar();
+}
 
 // Obtener tamaño de fuente del texto seleccionado
-function obtenerTamanoFuenteSeleccion() {
-    const seleccion = window.getSelection();
+function getSelectedFontSize() {
+    const selection = window.getSelection();
 
-    if (!seleccion.rangeCount) return 14;
+    if (!selection.rangeCount) return 14;
 
-    let nodo = seleccion.anchorNode;
+    let node = selection.anchorNode;
 
-    if (!nodo) return 14;
+    if (!node) return 14;
 
-    if (nodo.nodeType === 3) {
-        nodo = nodo.parentElement;
+    if (node.nodeType === 3) {
+        node = node.parentElement;
     }
 
-    const editable = nodo.closest?.('.editable-box');
+    const editable = node.closest?.('.editable-box');
 
     if (!editable) return 14;
 
-    const tamano = parseFloat(getComputedStyle(nodo).fontSize);
-    return Math.round(tamano);
-} // obtenerTamanoFuenteSeleccion()
+    const size = parseFloat(getComputedStyle(node).fontSize);
+    return Math.round(size);
+}
 
 // Actualizar tamaño de fuente en el toolbar
-function actualizarTamanoToolbar() {
-    tamanoFuenteActual = obtenerTamanoFuenteSeleccion();
-    document.getElementById('fontSizeDisplay').textContent = tamanoFuenteActual;
-} // actualizarTamanoToolbar()
+function updateFontSizeToolbar() {
+    currentFontSize = getSelectedFontSize();
+    document.getElementById('fontSizeDisplay').textContent = currentFontSize;
+}
 
 // Actualizar estado del toolbar al cambiar el texto seleccionado
 document.addEventListener('selectionchange', () => {
-        actualizarEstadoToolbar();
-        actualizarTamanoToolbar();
+        updateToolbarState();
+        updateFontSizeToolbar();
     }
 );

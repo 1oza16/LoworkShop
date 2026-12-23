@@ -1,130 +1,134 @@
-![Logo](/img/isologo.png)
+![Logo](img/isologo.png)
 
 # LoworkShop
 
-LoworkShop es una aplicación de escritorio orientada a la gestión y documentación de reparaciones de vehículos mediante fichas de trabajo HTML totalmente editables.
+LoworkShop es una aplicación de escritorio para talleres de reparación de vehículos. Permite crear y editar fichas de trabajo, organizar las fotos de cada marca y modelo, planificar eventos en un calendario y consultar estadísticas del taller.
 
-El proyecto está diseñado para funcionar completamente en local, almacenando toda la información directamente en el sistema de archivos del usuario, sin utilizar bases de datos ni servicios externos.
-
----
-
-# Características actuales
-
-## Gestión de fichas
-
-- Creación automática de hojas de trabajo desde una plantilla.
-- Edición mediante HTML enriquecido (`contenteditable`).
-- Apertura de fichas existentes.
-- Guardado manual.
-- Sistema de autoguardado (en desarrollo).
-- Barra superior con:
-  - Nombre de la hoja.
-  - Estado del guardado.
-  - Hora del último guardado.
+Todo se guarda en local, en el equipo del taller: fichas, PDF, imágenes y base de datos. No depende de servicios externos ni de la nube.
 
 ---
 
-## Exportación
+# Funcionalidades
 
-- Guardado automático de la ficha HTML.
-- Generación automática del PDF asociado.
-- Carpeta independiente para documentos PDF.
+## Inicio
+
+Panel con el listado de fichas. Desde aquí se crean nuevas fichas, se abren, se editan los datos de cliente, marca, modelo y kilometraje, o se eliminan (solo jefe).
+
+## Hojas (fichas de reparación)
+
+- Creación de fichas a partir de una plantilla HTML.
+- Editor tipo procesador de textos: negrita, cursiva, subrayado, listas, alineaciones, tamaño de fuente y copiar formato.
+- Inserción de la foto del vehículo desde el álbum.
+- Autoguardado tras una pausa en la edición y guardado manual.
+- Cada ficha se guarda como HTML editable y genera su PDF.
+- Colaboración en tiempo real: se ve qué usuarios tienen abierta la misma ficha y qué campo está editando cada uno, y los cambios de los demás aparecen sin recargar. Si dos personas modifican la misma versión, el sistema avisa del conflicto antes de sobrescribir nada.
+- Visor PDF integrado con miniaturas, zoom, impresión, descarga y compartir.
+
+## Álbum
+
+Biblioteca de fotos organizada por marca y modelo:
 
 ```
-notas/
-    Reparación A.html
-
-pdf/
-    Reparación A.pdf
+Marca/
+  Modelo/
+    foto1.jpg
+    foto2.png
 ```
 
-La generación del PDF mantiene la hoja HTML completamente editable.
+- Subida de imágenes desde el equipo o desde una URL.
+- Creación de marcas y modelos sin salir de la pantalla.
+- Vista previa ampliada.
+- Las marcas, modelos y fotos conservan su identificador al renombrarlos.
+- Aviso antes de sobrescribir una imagen repetida.
+
+## Calendario
+
+Calendario con vistas de día, semana y mes basado en FullCalendar.
+
+- Eventos globales del taller y eventos personalizados con trabajadores asignados.
+- Cada usuario gestiona sus eventos privados.
+- Los eventos pueden vincularse a una ficha.
+- Arrastrar para mover eventos y cambiar su duración.
+- Adaptado a pantallas móviles.
+
+## Estadísticas
+
+Gráficos sobre la actividad del taller: fichas por mes, fichas por marca, modelos más frecuentes y distribución de kilometraje. Permite filtrar los datos.
+
+## Base de Datos
+
+Vista de administración de las tablas de clientes, marcas, modelos, fichas y usuarios. Permite listar, crear, editar y eliminar registros, con filtros.
+
+## Configuración
+
+- Datos del usuario y foto de perfil (archivo o URL).
+- Cambio de correo electrónico y de contraseña.
 
 ---
 
-## Biblioteca de vehículos
+# Usuarios y permisos
 
-Biblioteca local organizada por:
+Cada usuario tiene uno de estos tipos:
 
-```
-fotos_coches/
+| Permiso | Jefe | Trabajador |
+|---|:---:|:---:|
+| Inicio, Hojas, Álbum, Calendario y Configuración | ✔ | ✔ |
+| Crear y editar fichas | ✔ | ✔ |
+| Eliminar fichas | ✔ | |
+| Abrir, compartir o imprimir PDF | ✔ | |
+| Estadísticas y Base de Datos | ✔ | |
+| Eliminar elementos del álbum | ✔ | |
 
-    marca/
+La interfaz oculta las opciones no disponibles, y el servidor vuelve a comprobar cada operación.
 
-        modelo/
-
-            imagen1.jpg
-            imagen2.png
-```
-
-Características:
-
-- Selección de imágenes mediante modal.
-- Organización por marca y modelo.
-- Vista previa.
-- Miniaturas.
-- Índice automático (`index.json`).
-- Identificadores UUID persistentes, conservados al renombrar imágenes, modelos o marcas.
-- Registro interno `.image_ids.json` que asocia los UUID con sus rutas actuales.
-- Actualización automática del índice al añadir imágenes.
-
-El índice tiene la estructura:
-
-```
-fotos_coches/
-    index.json
-```
+Las sesiones duran 24 horas.
 
 ---
 
-## Gestión de imágenes
+# Próximas mejoras
 
-Desde el navegador es posible:
-
-- Utilizar imágenes ya existentes.
-- Añadir imágenes locales.
-- Añadir imágenes mediante URL.
-- Crear automáticamente nuevas marcas.
-- Crear automáticamente nuevos modelos.
-- Guardar imágenes dentro de la biblioteca.
-
-Todo ello sin abandonar la aplicación.
+- **Chat entre usuarios**: mensajería interna del taller.
+- **Tablón de anuncios**: avisos para todo el equipo.
+- **Notificaciones**: avisos de cambios en fichas, eventos asignados y anuncios nuevos.
+- **Tema claro y oscuro** configurable por usuario, con iconos SVG que cambian de color según el estado.
+- **Creación de datos desde los selectores**: crear un cliente, marca o modelo sin salir de la ficha.
+- **Fecha de última modificación** visible en Inicio y Hojas.
 
 ---
 
-## Editor enriquecido
+# Instalación y uso
 
-La hoja dispone de un editor similar al de un procesador de textos.
+Para probar la aplicación sin instalar nada, descarga la release **ZIP** (Windows) o **APK** (Android) desde la sección de releases del repositorio.
 
-Incluye:
+Para ejecutarla desde el código fuente, sigue los requisitos y pasos de [DEVELOPMENT.md](DEVELOPMENT.md) y después:
 
-- Negrita.
-- Cursiva.
-- Subrayado.
-- Listas.
-- Alineaciones.
-- Copiar formato.
-- Tamaño de fuente.
-- Inserción de imágenes.
-- Edición directa sobre la hoja.
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+python loworkshop.py
+```
+
+La aplicación se abre en el navegador en `http://localhost:8000`. Para usarla desde otro equipo de la red local, permite los puertos `8000` y `9999` en el firewall y accede con la IP del equipo servidor.
+
+Usuarios de prueba (contraseña `12345678` para ambos):
+
+| Usuario | Contraseña | Tipo |
+|---|---|---|
+| `loworkshop` | `12345678` | Jefe |
+| `trabajador` | `12345678` | Trabajador |
+
+La app móvil para Android (en `mobile/`) busca el servidor en la red local y muestra la misma interfaz dentro de la aplicación.
 
 ---
 
-## Servidor Python
+# Tecnologías
 
-El lanzador Python incorpora distintos endpoints para gestionar los recursos del proyecto.
-
-Actualmente permite:
-
-- Crear fichas.
-- Guardar hojas HTML.
-- Generar PDF.
-- Gestionar imágenes.
-- Descargar imágenes desde URL.
-- Regenerar automáticamente `index.json`.
-- Servir los recursos de la aplicación.
-
-Toda la lógica relacionada con el sistema de archivos reside en Python.
+- **Backend:** Python, servidor HTTP propio, SQLite, WeasyPrint (PDF), bcrypt (contraseñas), BeautifulSoup (fichas).
+- **Frontend:** HTML, CSS y JavaScript sin compilación.
+- **Bibliotecas:** PDF.js, FullCalendar y Chart.js, incluidas en `assets/vendor/`.
+- **Escritorio:** PyInstaller para generar el ejecutable de Windows.
+- **Móvil:** Flet.
 
 ---
 
@@ -132,110 +136,31 @@ Toda la lógica relacionada con el sistema de archivos reside en Python.
 
 ```
 LoworkShop/
-
-│
-├── assets/
-│
-├── config/
-│
-├── fotos_coches/
-│   ├── marca/
-│   └── index.json
-│
-├── img/
-│
-├── notas/
-│
-├── pdf/
-│
-├── plantillas/
-│
-├── index.html
-├── loworkshop.html
-│
-├── loworkshop.py
-├── loworkshop.spec
-│
-└── README.md
+├── assets/          # CSS y JavaScript del frontend
+│   ├── common/      # Código compartido por todas las pantallas
+│   ├── index/       # Panel principal, una carpeta por vista
+│   ├── login/
+│   ├── sheet/       # Editor de fichas
+│   └── vendor/      # Bibliotecas de terceros
+├── backend/         # API, autenticación, fichas, álbum, calendario y estadísticas
+├── core/            # Rutas del sistema de archivos y descubrimiento de servidores
+├── database/        # Esquema y base de datos SQLite
+├── docs/            # Documentación técnica
+├── img/             # Imágenes e iconos
+├── mobile/          # Cliente Android (Flet)
+├── sheets/          # Fichas HTML, PDF y plantilla
+├── storage/         # Álbum y perfiles de usuario
+├── views/           # Fragmentos HTML de las vistas
+├── index.html       # Panel principal
+├── login.html       # Inicio de sesión
+├── loworkshop.py    # Punto de entrada
+└── loworkshop.spec  # Configuración de PyInstaller
 ```
 
----
-
-# Tecnologías utilizadas
-
-- HTML5
-- CSS3
-- JavaScript (ES6)
-- Python
-- WeasyPrint
-- PyInstaller
+Más detalles para desarrolladores en [DEVELOPMENT.md](DEVELOPMENT.md) y en la carpeta [docs/](docs/).
 
 ---
 
-# Arquitectura
+# Filosofía
 
-Actualmente la aplicación utiliza un servidor HTTP local implementado en Python.
-
-```
-HTML
-     │
-JavaScript
-     │
-fetch()
-     │
-Servidor Python
-     │
-Sistema de archivos
-```
-
-Toda la manipulación de archivos se realiza desde Python.
-
-El frontend únicamente solicita operaciones mediante la API interna.
-
----
-
-# Próximas implementaciones
-
-## Autoguardado
-
-- Guardado automático mediante debounce.
-- Indicador visual de estado.
-- Sincronización HTML + PDF.
-
----
-
-## Compartir PDF
-
-Nuevo modal para compartir el PDF generado mediante distintas opciones.
-
----
-
-## Migración a PyWebView
-
-En una fase posterior el servidor HTTP será sustituido por PyWebView.
-
-La lógica permanecerá en Python y el frontend accederá a ella mediante una API JavaScript, eliminando la necesidad de utilizar endpoints HTTP.
-
-La arquitectura prevista será:
-
-```
-HTML
-     │
-JavaScript
-     │
-pywebview.api
-     │
-Python
-     │
-Sistema de archivos
-```
-
-El objetivo es convertir LoworkShop en una aplicación de escritorio completamente autocontenida.
-
----
-
-# Filosofía del proyecto
-
-LoworkShop pretende ser una herramienta profesional para talleres, ligera, rápida y completamente local.
-Todos los documentos permanecen bajo control del usuario, sin depender de servicios externos, bases de datos ni almacenamiento en la nube.
-El proyecto está siendo desarrollado con una arquitectura modular para facilitar futuras ampliaciones y mantener un código sencillo de mantener.
+LoworkShop es una herramienta pensada para talleres: rápida, sencilla y local. Los documentos y las fotos permanecen bajo control del taller.

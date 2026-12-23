@@ -1,24 +1,41 @@
 import sqlite3
+from threading import Lock
 from uuid import uuid4
 from urllib.parse import parse_qs, urlsplit
+
+import bcrypt
+
 from core import filesystem
 
 DATABASE_PATH = filesystem.ROOT / "database" / "loworkshop.db"
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_BYTES = 72
+SENSITIVE_COLUMNS = {
+    "password"
+}
+INTERNAL_TABLES = frozenset({
+    "auth_sessions",
+    "calendar_events",
+    "calendar_event_users"
+})
+SCHEMA_LOCK = Lock()
 
 record_queries = {
-    "modelos": """
-        SELECT modelos.*, marcas.nombre AS nombre_marca
-        FROM modelos
-        LEFT JOIN marcas ON marcas.uuid = modelos.marca_uuid
+    "models": """
+        SELECT models.*, brands.name AS brand_name
+        FROM models
+        LEFT JOIN brands ON brands.uuid = models.brand_uuid
     """,
-    "fichas": """
+    "sheets": """
         SELECT
-            fichas.*,
-            clientes.nombre AS nombre_cliente,
-            modelos.nombre AS nombre_modelo
-        FROM fichas
-        LEFT JOIN clientes ON clientes.uuid = fichas.cliente_uuid
-        LEFT JOIN modelos ON modelos.uuid = fichas.modelo_uuid
+            sheets.*,
+            clients.name AS client_name,
+            models.name AS model_name,
+            brands.name AS brand_name
+        FROM sheets
+        LEFT JOIN clients ON clients.uuid = sheets.client_uuid
+        LEFT JOIN models ON models.uuid = sheets.model_uuid
+        LEFT JOIN brands ON brands.uuid = models.brand_uuid
     """
 }
 
@@ -33,20 +50,14 @@ def connect():
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     try:
-        columns = {
-            row["name"]
-            for row in connection.execute("PRAGMA table_info(fichas)")
-        }
-        if "matricula" not in columns:
-            connection.execute("ALTER TABLE fichas ADD COLUMN matricula TEXT")
-        if "nombre_ficha" not in columns:
-            connection.execute("ALTER TABLE fichas ADD COLUMN nombre_ficha TEXT")
-        connection.execute(
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS fichas_nombre_ficha_unique
-            ON fichas(nombre_ficha)
-            """
-        )
+        with SCHEMA_LOCK:
+            connection.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS users_name_unique
+                ON users(TRIM(name))
+                """
+            )
+            _create_internal_tables(connection)
         connection.commit()
         return connection
     except Exception:
@@ -55,8 +66,112 @@ def connect():
         raise
 
 
+def _create_internal_tables(connection):
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+            token TEXT PRIMARY KEY,
+            user_uuid TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            FOREIGN KEY (user_uuid) REFERENCES users(uuid)
+                ON DELETE CASCADE
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS calendar_events (
+            uuid TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            start_datetime TEXT NOT NULL,
+            end_datetime TEXT NOT NULL,
+            all_day BOOLEAN NOT NULL DEFAULT 0,
+            event_type TEXT NOT NULL
+                CHECK (event_type IN ('global', 'shared', 'private')),
+            creator_uuid TEXT NOT NULL,
+            sheet_uuid TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (creator_uuid) REFERENCES users(uuid)
+                ON DELETE CASCADE,
+            FOREIGN KEY (sheet_uuid) REFERENCES sheets(uuid)
+                ON DELETE SET NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS calendar_event_users (
+            event_uuid TEXT NOT NULL,
+            user_uuid TEXT NOT NULL,
+            PRIMARY KEY (event_uuid, user_uuid),
+            FOREIGN KEY (event_uuid) REFERENCES calendar_events(uuid)
+                ON DELETE CASCADE,
+            FOREIGN KEY (user_uuid) REFERENCES users(uuid)
+                ON DELETE CASCADE
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS calendar_events_range
+        ON calendar_events(start_datetime, end_datetime)
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS calendar_event_users_user
+        ON calendar_event_users(user_uuid, event_uuid)
+        """
+    )
+
+
 def _quote_identifier(name):
     return '"' + name.replace('"', '""') + '"'
+
+
+def _encode_password(password):
+    if not isinstance(password, str):
+        raise ValueError("La contraseña no es válida.")
+
+    encoded = password.encode("utf-8")
+    if len(encoded) > MAX_PASSWORD_BYTES:
+        raise ValueError(
+            "La contraseña no puede superar los 72 bytes en UTF-8."
+        )
+    return encoded
+
+
+def _hash_password(password):
+    return bcrypt.hashpw(
+        _encode_password(password),
+        bcrypt.gensalt()
+    ).decode("ascii")
+
+
+def hash_password(password):
+    if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(
+            "La contraseña debe tener al menos 8 caracteres."
+        )
+    return _hash_password(password)
+
+
+def verify_password(password, password_hash):
+    if not isinstance(password, str) or not isinstance(password_hash, str):
+        raise ValueError("La contraseña o su hash no son válidos.")
+
+    try:
+        encoded_hash = password_hash.encode("ascii")
+    except UnicodeEncodeError as error:
+        raise ValueError("El hash de la contraseña no es válido.") from error
+
+    return bcrypt.checkpw(
+        _encode_password(password),
+        encoded_hash
+    )
 
 
 def _get_table_schema(connection, table_name):
@@ -69,7 +184,11 @@ def _get_table_schema(connection, table_name):
         (table_name,)
     ).fetchone()
 
-    if not table or table_name.startswith("sqlite_"):
+    if (
+        not table
+        or table_name.startswith("sqlite_")
+        or table_name in INTERNAL_TABLES
+    ):
         raise ValueError("La tabla indicada no existe.")
 
     rows = connection.execute(
@@ -104,7 +223,7 @@ def get_tables():
         result = []
         for row in tables:
             name = row["name"]
-            if name.startswith("sqlite_"):
+            if name.startswith("sqlite_") or name in INTERNAL_TABLES:
                 continue
 
             count = connection.execute(
@@ -129,6 +248,15 @@ def get_table_schema(table_name):
         connection.close()
 
 
+def _add_profile_photo(table_name, record):
+    if table_name != "users":
+        return record
+    # Import local: auth.py ya importa este módulo.
+    from backend import auth
+    record["profile_photo"] = auth.get_profile_photo_url(record["uuid"])
+    return record
+
+
 def get_table_records(table_name):
     connection = connect()
 
@@ -142,7 +270,14 @@ def get_table_records(table_name):
 
         return {
             "columns": columns,
-            "records": [dict(record) for record in records]
+            "records": [
+                _add_profile_photo(table_name, {
+                    key: value
+                    for key, value in dict(record).items()
+                    if key.lower() not in SENSITIVE_COLUMNS
+                })
+                for record in records
+            ]
         }
     finally:
         connection.close()
@@ -165,6 +300,24 @@ def create_record(table_name, record_data):
         schema = _get_table_schema(connection, table_name)
         _validate_record_data(schema, record_data)
         data = dict(record_data)
+
+        if table_name == "users":
+            username = data.get("name")
+            if not isinstance(username, str) or not username.strip():
+                raise ValueError("El nombre de usuario no es válido.")
+            data["name"] = username.strip()
+            duplicate = connection.execute(
+                """
+                SELECT 1
+                FROM users
+                WHERE TRIM(name) = TRIM(?) COLLATE BINARY
+                LIMIT 1
+                """,
+                (data["name"],)
+            ).fetchone()
+            if duplicate:
+                raise ValueError("Ese nombre de usuario ya existe.")
+            data["password"] = hash_password(data.get("password"))
 
         if any(column["name"] == "uuid" for column in schema):
             if not data.get("uuid"):
@@ -211,13 +364,34 @@ def update_record(table_name, pk_col, pk_value, record_data):
         schema = _get_table_schema(connection, table_name)
         pk_column = _get_primary_key(schema, pk_col)
         _validate_record_data(schema, record_data)
+        data = dict(record_data)
 
-        if not record_data:
+        if table_name == "users" and "password" in data:
+            password = data["password"]
+            if password in (None, ""):
+                del data["password"]
+            else:
+                data["password"] = hash_password(password)
+
+        if not data:
+            if (
+                table_name == "users"
+                and "password" in record_data
+                and record_data["password"] in (None, "")
+            ):
+                return connection.execute(
+                    f"""
+                    SELECT 1
+                    FROM {_quote_identifier(table_name)}
+                    WHERE {_quote_identifier(pk_column)} = ?
+                    """,
+                    (pk_value,)
+                ).fetchone() is not None
             raise ValueError("No se han indicado cambios para el registro.")
 
         assignments = ", ".join(
             f"{_quote_identifier(column)} = ?"
-            for column in record_data
+            for column in data
         )
         cursor = connection.execute(
             f"""
@@ -225,7 +399,7 @@ def update_record(table_name, pk_col, pk_value, record_data):
             SET {assignments}
             WHERE {_quote_identifier(pk_column)} = ?
             """,
-            [*record_data.values(), pk_value]
+            [*data.values(), pk_value]
         )
         connection.commit()
 
